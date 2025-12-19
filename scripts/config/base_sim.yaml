@@ -1,0 +1,23 @@
+#
+'result_dir': 'result/17_test_12_20/'
+'result_path': 'result.json'
+'profile_path': 'profiles/profiles_17.csv'
+'comment_path_template': 'comments/item_{item_id}.json'
+'mf_text_path_template': 'mf_text/item_{item_id}.json'
+'following_network_default_path': 'following.json'
+'comment_model': 'gemini-2.5-flash-all'
+'summary_model': 'gemini-2.5-flash-all'
+'judge_model': 'gemini-2.5-flash-all'
+'comment_batch_size': 50
+'summary_batch_size': 100
+'judge_batch_size': 100
+'activate_type': 'first'
+'dynamic_following': False
+'to_summary': True
+'max_comment_agent': 17
+'max_tokens': 1024
+'temperature': 1.0
+'max_epoch': 3
+'judge_each_epoch': True
+'seed': 2025
+'base_wait_time': 0.04

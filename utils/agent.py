@@ -33,11 +33,11 @@ class CommentAgent():
             try:
                 time.sleep(self.config['base_wait_time'] * (attempt+1))
                 resp = await self.client.chat.completions.create(
-                    model=self.config['comment_model'],
-                    messages=[{"role": "user", "content": content}],
-                    max_tokens=self.config['max_tokens'],
-                    temperature=self.config['temperature'],
-                    timeout=60.0
+                    model = self.config['comment_model'],
+                    messages = [{"role": "user", "content": content}],
+                    max_tokens = self.config['max_tokens'],
+                    temperature= self.config['temperature'],
+                    timeout = 60.0
                 )
                 
                 choice = resp.choices[0]
@@ -45,20 +45,17 @@ class CommentAgent():
                 
                 if not answer:
                     logger_sim.error(f"agent {self.agent_id} fail to comment item {self.model.item['id']}, finish reason: {choice.finish_reason}. attempt: {attempt + 1}")
-                    print(f"agent {self.agent_id} fail to comment item {self.model.item['id']}, finish reason: {choice.finish_reason}. attempt: {attempt + 1}")
                     continue
                     
                 result = self.answer2standard_result(answer)
                 if result == self.default_result:
                     logger_sim.warning(f"agent {self.agent_id} comment on item {self.model.item['id']} fail to standard, original answer: {answer}. attempt: {attempt + 1}")
-                    print(f"agent {self.agent_id} comment on item {self.model.item['id']} fail to standard, original answer: {answer}. attempt: {attempt + 1}")
                     continue
                     
                 return result
                 
             except Exception as e:
                 logger_sim.warning(f"agent {self.agent_id} fail to comment item {self.model.item['id']}, reason: {type(e).__name__} -> {e}. attempt: {attempt + 1}")
-                print(f"agent {self.agent_id} fail to comment item {self.model.item['id']}, reason: {type(e).__name__} -> {e}. attempt: {attempt + 1}")
                 await asyncio.sleep(2 ** attempt)
                 
         logger_sim.warning(f"agent {self.agent_id} fail to comment item {self.model.item['id']}, return default_result")
@@ -66,22 +63,24 @@ class CommentAgent():
     
     def build_prompt(self):
         self_comment = ''
+        prompt_following_comments = ''
         for comment in self.model.current_comment_result:
             if comment['agent_id'] == self.agent_id:
                 self_comment = comment
-                break
+            if comment['agent_id'] in self.model.following_network.get(self.agent_id, []):
+                prompt_following_comments += getattr(prompt, 'comment_prompt_following_comment_template').substitute(comment)
         content_dict = {'profile': self.profile['role_description'], 
-                        'content': self.model.content_text_prompt, 
+                        'content': self.model.content_text_prompt, ## 来自 SimUnit.fetch_item()
                         'mf_text': getattr(self.model, 'mf_text', [''])[-1] if self.model.item['epoch'] > 0 and self.config['to_summary'] else '', 
-                        'self_comment': self_comment}
+                        'self_comment': self_comment, 
+                        'following_comments': prompt_following_comments}
         if self.model.item['epoch'] == 0:
             prompt_text = getattr(prompt, 'comment_prompt_task_content_only_template').substitute(content_dict)
         else:
             prompt_text = getattr(prompt, 'comment_prompt_task_content_mf_template').substitute(content_dict)
         
         content_text = [{'type': 'text', 'text': prompt_text}]
-        content = content_text
-        content.extend(self.model.content_images)
+        content = content_text + self.model.content_images ## 来自 SimUnit.fetch_item()
         if self.agent_id == 0:
             logger_sim.debug(f"item {self.model.item['id']} epoch {self.model.item['epoch']} comment agent 0 prompt: {prompt_text}")
         return content
@@ -103,10 +102,6 @@ class CommentAgent():
         except Exception as e:
             logger_sim.warning(f"agent {self.agent_id} fail to parse answer to json, reason: {type(e).__name__} -> {e}")
             return self.default_result
-
-    def remain_trusting_score_result(self, result):
-        result['trusting_score'] = self.model.mf_math[self.model.item['epoch']][self.agent_id]
-        return result
 
 class SummaryAgent():
     def __init__(self, model):
@@ -154,13 +149,15 @@ class SummaryAgent():
         return default_result
     
     def build_prompt(self):
+        prompt_comment = ''
+        for comment in self.model.current_comment_result:
+            prompt_comment += getattr(prompt, 'summary_prompt_comment_template').substitute(comment)
         content_dict = {'content': self.model.content_text_prompt, 
-                        'comment': self.model.current_comment_result, 
+                        'comment': prompt_comment, 
                         'mf_text': getattr(self.model, 'mf_text', [''])[-1] if self.model.item['epoch'] > 0 and self.config['to_summary'] else ''}
         prompt_text = getattr(prompt, 'summary_prompt_template').substitute(content_dict)
         content_text = [{'type': 'text', 'text': prompt_text}]
-        content = content_text
-        content.extend(self.model.content_images)
+        content = content_text + self.model.content_images
         logger_sim.debug(f"item {self.model.item['id']} epoch {self.model.item['epoch']} summary prompt: {prompt_text}")
         return content
     
@@ -215,16 +212,18 @@ class JudgeAgent():
         return self.default_result
     
     def build_prompt(self):
+        prompt_comment = ''
+        for comment in self.model.current_comment_result:
+            prompt_comment += getattr(prompt, 'summary_prompt_comment_template').substitute(comment)
         content_dict = {'content': self.model.content_text_prompt, 
-                        'comment': self.model.current_comment_result, 
+                        'comment': prompt_comment, 
                         'mf_text': getattr(self.model, 'mf_text', [''])[-1] if self.config['to_summary'] else ''}
         if self.config['to_summary']:
             prompt_text = getattr(prompt, 'judge_prompt_task_mf_template').substitute(content_dict)
         else:
             prompt_text = getattr(prompt, 'judge_prompt_task_template').substitute(content_dict)
         content_text = [{'type': 'text', 'text': prompt_text}]
-        content = content_text
-        content.extend(self.model.content_images)
+        content = content_text + self.model.content_images
         logger_sim.debug(f"item {self.model.item['id']} epoch {self.model.item['epoch']} judge prompt: {prompt_text}")
         return content
     

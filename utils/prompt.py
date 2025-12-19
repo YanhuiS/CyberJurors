@@ -62,10 +62,23 @@ ${content}
 ```
 ${mf_text}
 ```
-以下是你之前若干次的看法，你的看法可能会因为舆论而不断变化：
+以下是你的朋友的看法：
+```
+${following_comments}
+```
+以下是你之前的看法，你的看法可能会因为舆论而不断变化：
 ```
 ${self_comment}
 ```
+"""
+)
+
+summary_prompt_comment_template = Template(
+"""
+{
+Reason: ${Reason}
+Conclusion: ${Conclusion}
+}
 """
 )
 

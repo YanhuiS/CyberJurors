@@ -4,16 +4,15 @@ import os
 import openai
 import sys
 import random
-from utils.sim_unit import SimUnit
-
 _file = os.path.abspath(__file__)
 for _ in range(2):
     _file = os.path.dirname(_file)
 if _file not in sys.path:
     sys.path.insert(0, _file)
-
+from utils.sim_unit import SimUnit
 from utils.normal_utils import safe_dump, get_temp_filename
 from utils.logger import logger_sim
+from utils import settings
 
 class SimFEND:
     def __init__(self, config):
@@ -34,7 +33,7 @@ class SimFEND:
         logger_sim.info("result downloaded")
 
 class AsyncTaskScheduler:
-    def __init__(self, fend_model):
+    def __init__(self, fend_model: SimFEND):
         self.fend_model = fend_model
         self.config = fend_model.config
         self.task_stack = []
@@ -75,24 +74,30 @@ class AsyncTaskScheduler:
     def assign_task(self):
         """异步分配和执行任务"""
         if not self.task_stack:
+            logger_sim.warning(f'no task to assign')
             return
         
         # 分类任务
         item = self.task_stack.pop()
-        if item['epoch'] >= self.config['max_epoch']:
+        item_epoch = item['epoch']
+        item_stage = item['stage']
+        if item_epoch >= self.config['max_epoch']:
+            logger_sim.warning(f"item {item['id']} epoch >= max_epoch")
+            return
+        
+        if item_epoch == self.config['max_epoch'] - 1 and item_stage == 2:
             self.judge_list.append(item)
             logger_sim.debug(f"item {item['id']} assigned to judge")
-        elif item['stage'] == 0:
+        elif item_stage == 0:
             self.comment_list.append(item)
             logger_sim.debug(f"item {item['id']} assigned to comment")
-        elif item['stage'] == 1:
-            if self.config['to_summary']:
-                self.summary_list.append(item)
-                logger_sim.debug(f"item {item['id']} assigned to summary")
-            else:
-                self.update_list.append(item)
-                logger_sim.debug(f"item {item['id']} assigned to update")
-        elif item['stage'] == 2:
+        elif item_stage == 1:
+            self.summary_list.append(item)
+            logger_sim.debug(f"item {item['id']} assigned to summary")
+        elif item_stage == 2:
+            self.judge_list.append(item)
+            logger_sim.debug(f"item {item['id']} assigned to judge")
+        elif item_stage == 3:
             self.update_list.append(item)
             logger_sim.debug(f"item {item['id']} assigned to update")
 
@@ -102,38 +107,49 @@ class AsyncTaskScheduler:
         if len(self.comment_list) >= self.config['comment_batch_size'] or (self.comment_list and not self.task_stack):
             logger_sim.info(f"TO comment - {len(self.comment_list)} items")
             await self.comment()
+            for item in self.comment_list:
+                item['stage'] = 1
             self.task_stack.extend(self.comment_list)
             self.comment_list = []
             self.need_download = True
             logger_sim.info(f"DONE comment")
-        
-        # 执行更新任务
-        if len(self.update_list) >= self.config['judge_batch_size'] or (self.update_list and not self.task_stack):
-            logger_sim.info(f"TO update")
-            await self.update()
-            self.task_stack.extend(self.update_list)
-            self.update_list = []
+
+        # 执行总结任务
+        if len(self.summary_list) >= self.config['summary_batch_size'] or (self.summary_list and not self.task_stack):
+            logger_sim.info(f"TO summary - {len(self.summary_list)} items")
+            await self.summary()
+            for item in self.summary_list:
+                item['stage'] = 2
+            self.task_stack.extend(self.summary_list)
+            self.summary_list = []
             self.need_download = True
-            logger_sim.info(f"DONE update")
-        
+            logger_sim.info(f"DONE summary")
+
         # 执行判断任务
         if len(self.judge_list) >= self.config['judge_batch_size'] or (self.judge_list and not self.task_stack):
             logger_sim.info(f"TO judge - {len(self.judge_list)} items")
             await self.judge()
             for item in self.judge_list:
-                item['sim_finish'] = True
+                item['stage'] = 3
+            self.task_stack.extend(self.judge_list)
             self.judge_list = []
             self.need_download = True
             logger_sim.info(f"DONE judge")
-        
-        # 执行总结任务
-        if len(self.summary_list) >= self.config['summary_batch_size'] or (self.summary_list and not self.task_stack):
-            logger_sim.info(f"TO summary - {len(self.summary_list)} items")
-            await self.summary()
-            self.task_stack.extend(self.summary_list)
-            self.summary_list = []
+            
+        # 执行更新任务
+        if len(self.update_list) >= self.config['judge_batch_size'] or (self.update_list and not self.task_stack):
+            logger_sim.info(f"TO update - {len(self.update_list)} items")
+            await self.update()
+            for item in self.update_list:
+                item['stage'] = 0
+                item['epoch'] += 1
+                if item['epoch'] >= self.config['max_epoch']:
+                    item['sim_finish'] = True
+                    self.update_list.remove(item)
+            self.task_stack.extend(self.update_list)
+            self.update_list = []
             self.need_download = True
-            logger_sim.info(f"DONE summary")
+            logger_sim.info(f"DONE update")
 
     async def comment(self):
         """异步执行评论任务"""
@@ -203,25 +219,21 @@ class AsyncTaskScheduler:
                     logger_sim.error(f"Update task failed: {result}")
 
 if __name__ == '__main__':
-    
-    agent_number = 17
-    logger_sim.info('####################' * 5)
-    api_key = 'sk-5PUl7sDNgBKzUUj41PfsuT0TtCPP4FrIbiYSnN7EYSHxfGxd'
-    # client = openai.OpenAI(api_key=api_key, base_url='https://yunwu.ai/v1')
-    
+    logger_sim.info('####################'*5)
+    api_key = settings.OPENAI_API_KEY
+    client = openai.OpenAI(api_key=api_key, base_url='https://yunwu.ai/v1')
     async_client = openai.AsyncOpenAI(api_key=api_key, base_url='https://yunwu.ai/v1')
     config = {
-        # 'result_path': f'result/testing_{agent_number}/result.json', 
-        'result_path': f'result/testing_{agent_number}/result.json', 
+        'result_path': 'result/testing_17/result.json', 
         # 'client': client, 
         'async_client': async_client, 
-        'profile_path': f'profiles/profiles_{agent_number}.csv', 
-        'comment_path_template': f'result/testing_{agent_number}/comments/' + 'item_{item_id}.json', 
-        'mf_text_path_template': f'result/testing_{agent_number}/mf_text/' + 'item_{item_id}.json', 
-        'mf_math_path_template': f'result/testing_{agent_number}/mf_math/' + 'item_{item_id}.npy', 
-        'comment_model': 'gemini-2.5-flash-all', 
-        'summary_model': 'gemini-2.5-flash-all', 
-        'judge_model': 'gemini-2.5-flash-all', 
+        'profile_path': 'profiles/profiles_17.csv', 
+        'comment_path_template': 'result/testing_17/comments/item_{item_id}.json', 
+        'mf_text_path_template': 'result/testing_17/mf_text/item_{item_id}.json', 
+        'mf_math_path_template': 'result/testing_17/mf_math/item_{item_id}.npy', 
+        'comment_model': 'gemini-2.0-flash', 
+        'summary_model': 'gemini-2.0-flash', 
+        'judge_model': 'gemini-2.0-flash', 
         'comment_batch_size': 5, 
         'summary_batch_size': 100, 
         'judge_batch_size': 100, 
