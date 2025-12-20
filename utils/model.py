@@ -64,12 +64,20 @@ class AsyncTaskScheduler:
 
     async def items_test(self, item_ids):
         self.task_stack = [item for item in self.fend_model.result_data if item['id'] in item_ids]
+        for item in self.task_stack:
+            self.item_preprocess(item)
         while self.task_stack:
             self.need_download = False
             self.assign_task()
             await self.execute_batch_task()
             if self.need_download:
                 self.fend_model.download()
+    
+    def item_preprocess(self, item):
+        # 主要用于测试，即写即用
+        item['epoch'] = 1
+        item['stage'] = 2
+        item['sim_finish'] = False
     
     def assign_task(self):
         """异步分配和执行任务"""
@@ -83,20 +91,21 @@ class AsyncTaskScheduler:
         item_stage = item['stage']
         if item_epoch >= self.config['max_epoch']:
             logger_sim.warning(f"item {item['id']} epoch >= max_epoch")
+            self.fend_model.sim_units[0].fetch_item(item)
+            self.fend_model.sim_units[0].reset_item()
+            self.task_stack.append(item)
             return
         
-        if item_epoch == self.config['max_epoch'] - 1 and item_stage == 2:
-            self.judge_list.append(item)
-            logger_sim.debug(f"item {item['id']} assigned to judge")
-        elif item_stage == 0:
+        if item_stage == 0:
             self.comment_list.append(item)
             logger_sim.debug(f"item {item['id']} assigned to comment")
         elif item_stage == 1:
             self.summary_list.append(item)
             logger_sim.debug(f"item {item['id']} assigned to summary")
         elif item_stage == 2:
-            self.judge_list.append(item)
-            logger_sim.debug(f"item {item['id']} assigned to judge")
+            if self.config['judge_each_epoch'] or item_epoch == self.config['max_epoch'] - 1:
+                self.judge_list.append(item)
+                logger_sim.debug(f"item {item['id']} assigned to judge")
         elif item_stage == 3:
             self.update_list.append(item)
             logger_sim.debug(f"item {item['id']} assigned to update")
@@ -187,20 +196,19 @@ class AsyncTaskScheduler:
 
     async def judge(self):
         """异步执行判断任务"""
-        if not self.config['judge_each_epoch']:
-            tasks = []
-            for i, item in enumerate(self.judge_list):
-                if i < len(self.fend_model.sim_units):
-                    unit = self.fend_model.sim_units[i]
-                    unit.fetch_item(item)
-                    if self.upload_unit(unit):
-                        tasks.append(unit.schedule.judge())
+        tasks = []
+        for i, item in enumerate(self.judge_list):
+            if i < len(self.fend_model.sim_units):
+                unit = self.fend_model.sim_units[i]
+                unit.fetch_item(item)
+                if self.upload_unit(unit):
+                    tasks.append(unit.schedule.judge())
             
-            if tasks:
-                results = await asyncio.gather(*tasks, return_exceptions=True)
-                for result in results:
-                    if isinstance(result, Exception):
-                        logger_sim.error(f"Judge task failed: {result}")
+        if tasks:
+            results = await asyncio.gather(*tasks, return_exceptions=True)
+            for result in results:
+                if isinstance(result, Exception):
+                    logger_sim.error(f"Judge task failed: {result}")
 
     async def update(self):
         """异步执行更新任务"""

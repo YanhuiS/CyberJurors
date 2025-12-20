@@ -73,7 +73,7 @@ ${self_comment}
 """
 )
 
-summary_prompt_comment_template = Template(
+comment_prompt_following_comment_template = Template(
 """
 {
 Reason: ${Reason}
@@ -108,6 +108,8 @@ ${mf_text}
 ```
 """
 )
+
+summary_prompt_comment_template = comment_prompt_following_comment_template
 
 judge_prompt_task_template = Template(
 """
@@ -174,6 +176,8 @@ ${mf_text}
 ```
 """
 )
+
+judge_prompt_comment_template = comment_prompt_following_comment_template
 
 if __name__ == "__main__":
     result = json.loads(JUDGE_DEFAULT_RESULT_EPOCH.format(epoch=5))

@@ -21,3 +21,4 @@
 'judge_each_epoch': True
 'seed': 2025
 'base_wait_time': 0.04
+'attempt_times': 1

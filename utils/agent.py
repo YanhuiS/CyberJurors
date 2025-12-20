@@ -29,7 +29,7 @@ class CommentAgent():
         content = self.build_prompt()
         default_result = self.default_result
         
-        for attempt in range(3):
+        for attempt in range(self.config.get('attempt_times', 3)):
             try:
                 time.sleep(self.config['base_wait_time'] * (attempt+1))
                 resp = await self.client.chat.completions.create(
@@ -67,7 +67,7 @@ class CommentAgent():
         for comment in self.model.current_comment_result:
             if comment['agent_id'] == self.agent_id:
                 self_comment = comment
-            if comment['agent_id'] in self.model.following_network.get(self.agent_id, []):
+            if comment['agent_id'] in self.model.following_network.get(str(self.agent_id), []):
                 prompt_following_comments += getattr(prompt, 'comment_prompt_following_comment_template').substitute(comment)
         content_dict = {'profile': self.profile['role_description'], 
                         'content': self.model.content_text_prompt, ## 来自 SimUnit.fetch_item()
@@ -116,7 +116,7 @@ class SummaryAgent():
         default_result = self.old_report
         content = self.build_prompt()
         
-        for attempt in range(3):
+        for attempt in range(self.config.get('attempt_times', 3)):
             try:
                 time.sleep(self.config['base_wait_time'] * (attempt+1))
                 resp = await self.client.chat.completions.create(
@@ -180,7 +180,7 @@ class JudgeAgent():
 
         content = self.build_prompt()
         
-        for attempt in range(3):
+        for attempt in range(self.config.get('attempt_times', 3)):
             try:
                 time.sleep(self.config['base_wait_time'] * (attempt+1))
                 resp = await self.client.chat.completions.create(
@@ -214,7 +214,7 @@ class JudgeAgent():
     def build_prompt(self):
         prompt_comment = ''
         for comment in self.model.current_comment_result:
-            prompt_comment += getattr(prompt, 'summary_prompt_comment_template').substitute(comment)
+            prompt_comment += getattr(prompt, 'judge_prompt_comment_template').substitute(comment)
         content_dict = {'content': self.model.content_text_prompt, 
                         'comment': prompt_comment, 
                         'mf_text': getattr(self.model, 'mf_text', [''])[-1] if self.config['to_summary'] else ''}
