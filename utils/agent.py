@@ -33,11 +33,11 @@ class CommentAgent():
             try:
                 time.sleep(self.config['base_wait_time'] * (attempt+1))
                 resp = await self.client.chat.completions.create(
-                    model = self.config['comment_model'],
-                    messages = [{"role": "user", "content": content}],
-                    max_tokens = self.config['max_tokens'],
-                    temperature= self.config['temperature'],
-                    timeout = 60.0
+                    model=self.config['comment_model'],
+                    messages=[{"role": "user", "content": content}],
+                    max_tokens=self.config['max_tokens'],
+                    temperature=self.config['temperature'],
+                    timeout=60.0
                 )
                 
                 choice = resp.choices[0]
