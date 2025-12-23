@@ -6,6 +6,7 @@ import tracemalloc
 import yaml
 from pathlib import Path
 import openai
+import json
 _file = os.path.abspath(__file__)
 for _ in range(2):
     _file = os.path.dirname(_file)
@@ -28,6 +29,9 @@ def load_config(config_path):
     config['mf_text_path_template'] = str(Path(config['result_dir']) / config['mf_text_path_template'])
     if config.get('following_network_default_path', None):
         config['following_network_default_path'] = str(Path(config['result_dir']) / config['following_network_default_path'])
+    if os.path.isfile(config['comment_model']):
+        with open(config['comment_model'], 'r', encoding='utf-8') as f:
+            config['comment_model'] = json.load(f)
     return config
 
 def inference(config):
@@ -73,5 +77,5 @@ if __name__ == '__main__':
     if False:
         inference(config)
     else:
-        inference_for_debug(config, test_ids=range(10))
+        inference_for_debug(config, test_ids=range(11))
     print('Inference finished.')

@@ -5,7 +5,7 @@
 'comment_path_template': 'comments/item_{item_id}.json'
 'mf_text_path_template': 'mf_text/item_{item_id}.json'
 'following_network_default_path': 'following.json'
-'comment_model': 'gemini-2.5-flash-all'
+'comment_model': 'scripts/config/comment_models.json'
 'summary_model': 'gemini-2.5-flash-all'
 'judge_model': 'gemini-2.5-flash-all'
 'comment_batch_size': 50

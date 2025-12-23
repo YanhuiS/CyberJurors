@@ -22,6 +22,7 @@ class CommentAgent():
         self.config = model.config
         self.client = model.async_client  # 使用异步客户端
         self.agent_id = int(profile['id'])
+        self.model_name = self._get_model_name()
         default_answer = getattr(prompt, 'COMMENT_DEFAULT_ANSWER')
         self.default_result = {"agent_id": self.agent_id, **default_answer}
 
@@ -102,6 +103,16 @@ class CommentAgent():
         except Exception as e:
             logger_sim.warning(f"agent {self.agent_id} fail to parse answer to json, reason: {type(e).__name__} -> {e}")
             return self.default_result
+
+    def _get_model_name(self):
+        comment_model = self.config.get('comment_model', None)
+        if isinstance(comment_model, str):
+            return comment_model
+        if isinstance(comment_model, list):
+            return comment_model[self.agent_id]
+        if isinstance(comment_model, dict):
+            return comment_model[str(self.agent_id)]
+        raise Exception("invalid config['comment_model']")
 
 class SummaryAgent():
     def __init__(self, model):
