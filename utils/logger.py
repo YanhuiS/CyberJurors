@@ -4,7 +4,7 @@ import os
 
 # 创建一个独立的日志记录器
 logger_sim = logging.getLogger("SimModel")
-logger_sim.setLevel(logging.INFO)  # 设置日志级别
+logger_sim.setLevel(logging.DEBUG)  # 设置日志级别
 
 # 设置日志路径
 now = datetime.datetime.now()

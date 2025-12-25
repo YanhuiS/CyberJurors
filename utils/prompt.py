@@ -62,10 +62,23 @@ ${content}
 ```
 ${mf_text}
 ```
-以下是你之前若干次的看法，你的看法可能会因为舆论而不断变化：
+以下是你的朋友的看法：
+```
+${following_comments}
+```
+以下是你之前的看法，你的看法可能会因为舆论而不断变化：
 ```
 ${self_comment}
 ```
+"""
+)
+
+comment_prompt_following_comment_template = Template(
+"""
+{
+Reason: ${Reason}
+Conclusion: ${Conclusion}
+}
 """
 )
 
@@ -95,6 +108,8 @@ ${mf_text}
 ```
 """
 )
+
+summary_prompt_comment_template = comment_prompt_following_comment_template
 
 judge_prompt_task_template = Template(
 """
@@ -161,6 +176,8 @@ ${mf_text}
 ```
 """
 )
+
+judge_prompt_comment_template = comment_prompt_following_comment_template
 
 if __name__ == "__main__":
     result = json.loads(JUDGE_DEFAULT_RESULT_EPOCH.format(epoch=5))

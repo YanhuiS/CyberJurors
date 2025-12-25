@@ -6,18 +6,16 @@ import openai
 import sys
 import numpy as np
 import random
-
 _file = os.path.abspath(__file__)
 for _ in range(2):
     _file = os.path.dirname(_file)
 if _file not in sys.path:
     sys.path.insert(0, _file)
-
-
 from utils.agent import CommentAgent, SummaryAgent, JudgeAgent
 from utils.normal_utils import safe_dump, get_temp_filename, build_image_url, get_content_prompt
 from utils import prompt
 from utils.logger import logger_sim
+from utils import settings
 
 class SimUnit():
     def __init__(self, config, fend_model=None, id=0):
@@ -27,6 +25,10 @@ class SimUnit():
         self.config = config
         self.current_comment_result = []
         self.mf_text = []
+        self.following_network = None
+        if not config['dynamic_following']:
+            self.following_network_path = config['following_network_default_path']
+            self.build_following_network()
         # self.client = config['client']
         self.async_client = config['async_client']
 
@@ -73,7 +75,8 @@ class SimUnit():
     def clear(self):
         self.current_comment_result = []
         self.mf_text = []
-        self.mf_math = [[prompt.DEFAULT_TRUSTING_SCORE] * self.num_comment_agents]
+        if self.config['dynamic_following']:
+            self.following_network = None
 
     def fetch_item(self, item):
         logger_sim.debug(f"item {item['id']} is fetched by unit {self.unit_id}")
@@ -82,7 +85,6 @@ class SimUnit():
         self.comment_path = self.config['comment_path_template'].format(item_id=self.item['id'])
         self.comment_temp_path = get_temp_filename(self.comment_path)
         self.mf_text_path = self.config['mf_text_path_template'].format(item_id=self.item['id'])
-        self.mf_math_path = self.config['mf_math_path_template'].format(item_id=self.item['id'])
         self.content_text_prompt, self.content_images = get_content_prompt(item)
 
     def reset_item(self):
@@ -91,6 +93,10 @@ class SimUnit():
         self.item['stage'] = 0
         self.item['sim_finish'] = False
         self.clear()
+
+    def build_following_network(self):
+        with open(self.following_network_path, 'r', encoding='utf-8') as f:
+            self.following_network = json.load(f)
 
     def upload(self):
         logger_sim.debug(f"item {self.item['id']} is uploading")
@@ -102,7 +108,6 @@ class SimUnit():
                 self.current_comment_result = json.load(f)[item_epoch - 1]
             with open(self.mf_text_path, 'r', encoding='utf-8') as f:
                 self.mf_text = json.load(f)[:item_epoch]
-            self.mf_math = np.load(self.mf_math_path).tolist()[:item_epoch + 1]
 
         if item_epoch > 0 or item_stage > 0:
             try:
@@ -122,7 +127,6 @@ class SimUnit():
                     epoch_revision = 1 if item_stage > 1 else 0
                     with open(self.mf_text_path, 'r', encoding='utf-8') as f:
                         self.mf_text = json.load(f)[:item_epoch + epoch_revision]
-                    # self.mf_math = np.load(self.mf_math_path).tolist()[:item_epoch + epoch_revision + 1]
                 except Exception as e:
                     logger_sim.error(f"item {self.item['id']} fail to upload mf: {e}")
                     self.reset_item()
@@ -158,20 +162,26 @@ class AsyncScheduler():
     async def simulate(self):
         while self.model.item['epoch'] < self.config['max_epoch']:
             await self.step()
+        self.model.item['sim_finish'] = True
 
     async def step(self):
         if self.model.item['stage'] == 0:
             logger_sim.info(f"item {self.model.item['id']} start COMMENT phase in epoch {self.model.item['epoch']}")
             await self.comment(self.model.comment_agent_activate(self.config['max_comment_agent']))
+            self.model.item['stage'] = 1
         elif self.model.item['stage'] == 1:
-            if self.config['to_summary']:
-                logger_sim.info(f"item {self.model.item['id']} start SUMMARY phase in epoch {self.model.item['epoch']}")
-                await self.summary()
-            else:
-                self.model.item['stage'] = 2
+            logger_sim.info(f"item {self.model.item['id']} start SUMMARY phase in epoch {self.model.item['epoch']}")
+            await self.summary()
+            self.model.item['stage'] = 2 if self.config['judge_each_epoch'] else 3
         elif self.model.item['stage'] == 2:
+            logger_sim.info(f"item {self.model.item['id']} start JUDGE phase in epoch {self.model.item['epoch']}")
+            await self.judge()
+            self.model.item['stage'] = 3
+        elif self.model.item['stage'] == 3:
             logger_sim.info(f"item {self.model.item['id']} start UPDATE phase in epoch {self.model.item['epoch']}")
             await self.update()
+            self.model.item['stage'] = 0
+            self.model.item['epoch'] += 1
         await asyncio.to_thread(self.model.download)
         logger_sim.handlers[0].flush()
     
@@ -197,7 +207,6 @@ class AsyncScheduler():
             await asyncio.to_thread(self.merge_comment_file, self.model.comment_temp_path, self.model.comment_path)
             os.remove(self.model.comment_temp_path)
             self.model.current_comment_result = valid_outputs
-            self.model.item['stage'] = 1
             
         except Exception as e:
             logger_sim.error(f"item {self.model.item['id']} comment phase failed: {type(e).__name__} -> {e}")
@@ -241,11 +250,9 @@ class AsyncScheduler():
         try:
             result = await self.model.summary_agent.summary()
             self.model.mf_text.append(result)
-            # self.update_mf_math()
             
             # 使用线程池执行文件IO
             await asyncio.to_thread(self.save_mf_data)
-            self.model.item['stage'] = 2
             
         except Exception as e:
             logger_sim.error(f"item {self.model.item['id']} summary phase failed: {e}")
@@ -253,39 +260,29 @@ class AsyncScheduler():
     def save_mf_data(self):
         """同步保存MF数据"""
         safe_dump(self.model.mf_text, self.model.mf_text_path)
-        # math_tmp_path = self.model.mf_math_path + ".tmp"
-        # np.save(math_tmp_path, np.array(self.model.mf_math))
-        # os.replace(math_tmp_path + '.npy', self.model.mf_math_path)
-
-    def update_mf_math(self):
-        new_math = self.model.mf_math[-1].copy()
-        for result in self.model.current_comment_result:
-            new_math[result['agent_id']] = result['trusting_score']
-        self.model.mf_math.append(new_math)
 
     async def update(self):
-        if self.config['judge_each_epoch']:
-            await self.judge()
-
-        self.model.item['stage'] = 0
-        self.model.item['epoch'] += 1
+        pass
 
     async def judge(self):
         try:
             result = await self.model.judge_agent.judge()
-            for k, v in result.items():
-                self.model.item[k] = v
-            if self.config['judge_each_epoch']:
-                k = f'Conclusion_{self.model.item["epoch"]}'
-                print(f'item {self.model.item["id"]} judged as {self.model.item[k]} at {k}')
-            else:
-                print(f'item {self.model.item["id"]} judged as {self.model.item["Conclusion"]}')
+            self.process_judge_result(result)
         except Exception as e:
             logger_sim.error(f"item {self.model.item['id']} judge phase failed: {e}")
 
+    def process_judge_result(self, result):
+        for k, v in result.items():
+            self.model.item[k] = v
+        if self.config['judge_each_epoch']:
+            k = f'Conclusion_{self.model.item['epoch']}'
+            print(f'item {self.model.item["id"]} judged as {self.model.item[k]} at {k}')
+        else:
+            print(f'item {self.model.item["id"]} judged as {self.model.item["Conclusion"]}')
+
 if __name__ == '__main__':
     logger_sim.info('####################'*5)
-    api_key = 'sk-5PUl7sDNgBKzUUj41PfsuT0TtCPP4FrIbiYSnN7EYSHxfGxd'
+    api_key = settings.OPENAI_API_KEY
     client = openai.OpenAI(api_key=api_key, base_url='https://yunwu.ai/v1')
     async_client = openai.AsyncOpenAI(api_key=api_key, base_url='https://yunwu.ai/v1')
     config = {

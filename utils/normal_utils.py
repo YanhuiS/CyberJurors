@@ -102,9 +102,9 @@ def get_content_prompt(item):
             for image_path in content['image_paths']:
                 if image_index > 50:
                     break
-                prompt_text += f"图片：<图{image_index}>\n"
                 image_index += 1
                 if os.path.exists(image_path):
+                    prompt_text += f"图片：<图{image_index}>\n"
                     base64_image = encode_image(image_path)
                     # image_format = get_file_format(image_path)
                     # content_images.append({"type": "image_url",
@@ -112,11 +112,14 @@ def get_content_prompt(item):
                     content_images.append({"type": "image_url",
                                         "image_url": {"url": f"data:image/jpeg;base64,{base64_image}"}})
                 else:
-                    content_images.append({
-                        "type": "image_url",
-                        "image_url": {
-                            "url": f"{image_path}"
-                        }
-                    })
+                    # prompt_text += f"图片：<图{image_index}>\n"
+                    # content_images.append({
+                    #     "type": "image_url",
+                    #     "image_url": {
+                    #         "url": f"{image_path}"
+                    #     }
+                    # })
+                    # print(image_path)
+                    pass
         prompt_text += '}\n'
     return prompt_text, content_images
