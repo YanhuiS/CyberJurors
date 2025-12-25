@@ -1,0 +1,14 @@
+# 云雾API（使用OpenAI SDK）
+openai>=1.0.0
+
+# 基础依赖
+pyyaml>=6.0
+requests>=2.31.0
+Pillow>=10.0.0
+
+# 视频处理
+opencv-python>=4.8.0
+numpy>=1.24.0
+
+# 可选：进度条
+tqdm>=4.65.0

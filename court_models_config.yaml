@@ -1,13 +1,21 @@
-# 闲鱼小法庭多模型配置文件
-# 支持不同模型模拟不同认知视角
+# 闲鱼小法庭多智能体配置文件
+# 每个智能体独立决策，通过云雾API调用不同模型
+
+# ==================== API配置 ====================
+api:
+  # 云雾API配置
+  yunwu:
+    api_key: "sk-gZz7HN1EcYqsZNXMp0RxEK8I67id44a2kHtZOnRBEALSkrdB"
+    base_url: "https://yunwu.ai/v1"
+  
+  # 备用：也可以设置环境变量
+  # export YUNWU_API_KEY="sk-5PUl7sDNgBKzUUj41PfsuT0TtCPP4FrIbiYSnN7EYSHxfGxd"
 
 # ==================== 全局配置 ====================
 global:
   output_dir: "./results/court_analysis"
   log_dir: "./logs/court"
-  device: "cuda"
   seed: 42
-  max_concurrent_models: 3  # 最多同时运行的模型数
 
 # ==================== 数据配置 ====================
 data:
@@ -16,386 +24,49 @@ data:
   video_dir: "./data/court_cases/videos"
   output_format: "json"  # json, jsonl, csv
   
-# ==================== 模型配置 ====================
-models:
-  # 模型1: Qwen2-VL - 买家视角
-  buyer_advocate:
-    name: "Qwen2-VL-7B (买家代理)"
-    model_path: "Qwen/Qwen2-VL-7B-Instruct"
-    model_type: "qwen2_vl"
-    role: "buyer_advocate"
+# ==================== 智能体配置 ====================
+# 每个智能体独立决策，通过云雾API调用不同模型
+agents:
+
+   # 智能体1: 使用 Gemini Pro Vision
+  agent_1:
+    name: "智能体1 (Gemini)"
+    model_name: "gemini-2.5-flash-all"  # 云雾API模型名称
     enabled: true
     
-    # 模型参数
-    model_config:
-      torch_dtype: "bfloat16"
-      device_map: "auto"
-      trust_remote_code: true
-      attn_implementation: "flash_attention_2"  # 可选
+    generation_config:
+      max_tokens: 4096
+      temperature: 0.6
+
+  
+  # 智能体2: 使用 GPT-4 Vision
+  agent_2:
+    name: "智能体2 (GPT-4V)"
+    model_name: "gpt-4-vision-preview"  # 云雾API模型名称
+    enabled: true
     
     # 生成参数
     generation_config:
-      max_new_tokens: 2048
+      max_tokens: 4096
       temperature: 0.7
-      top_p: 0.9
-      do_sample: true
-      repetition_penalty: 1.1
     
-    # 角色设定
-    system_prompt: |
-      你是买家的代理律师，专门为买家争取权益。
-      
-      你的职责：
-      1. 仔细检查商品是否与描述相符
-      2. 识别所有可能的质量问题和瑕疵
-      3. 分析卖家提供的证据是否充分
-      4. 为买家寻找有利的证据和论点
-      5. 倾向于支持买家的合理诉求
-      
-      分析时要：
-      - 用检测框 <box>[[x1,y1,x2,y2]]</box> 标注所有问题区域
-      - 详细描述每个问题的严重程度
-      - 质疑卖家证据的可信度
-      - 提出对买家有利的解释
-    
-    # 提示词模板
-    prompt_template: |
-      # 案件信息
-      - 商品：{product}
-      - 买家投诉：{buyer_claim}
-      - 卖家辩解：{seller_defense}
-      
-      # 证据材料
-      {evidence_list}
-      
-      # 分析任务
-      作为买家代理，请：
-      1. 识别所有对买家不利的商品问题（用检测框标注）
-      2. 分析卖家证据的漏洞
-      3. 提出支持买家的论据
-      4. 给出有利于买家的裁决建议
-      
-      输出格式：
-      ## 问题识别
-      证据X - <box>[[x1,y1,x2,y2]]</box> - 问题描述 - 严重程度
-      
-      ## 卖家证据质疑
-      ...
-      
-      ## 买家权益主张
-      ...
-      
-      ## 裁决建议
-      - 责任方：卖家
-      - 处理方案：全额退款/部分赔偿/...
-      - 理由：...
 
-  # 模型2: Qwen2-VL - 卖家视角  
-  seller_advocate:
-    name: "Qwen2-VL-7B (卖家代理)"
-    model_path: "Qwen/Qwen2-VL-7B-Instruct"
-    model_type: "qwen2_vl"
-    role: "seller_advocate"
+  # 智能体3: 使用 Claude 3 Opus
+  agent_3:
+    name: "智能体3 (Claude-Opus)"
+    model_name: "claude-3-opus-20240229"  # 云雾API模型名称
     enabled: true
     
-    model_config:
-      torch_dtype: "bfloat16"
-      device_map: "auto"
-      trust_remote_code: true
-    
     generation_config:
-      max_new_tokens: 2048
-      temperature: 0.7
-      top_p: 0.9
-      do_sample: true
-      repetition_penalty: 1.1
-    
-    system_prompt: |
-      你是卖家的代理律师，专门为卖家辩护。
-      
-      你的职责：
-      1. 证明商品符合描述，质量合格
-      2. 质疑买家提供的证据真实性
-      3. 分析问题可能是买家使用不当造成
-      4. 寻找对卖家有利的证据和论点
-      5. 保护卖家的合法权益
-      
-      分析时要：
-      - 用检测框标注证明商品完好的区域
-      - 指出买家证据的疑点（如拍摄角度、时间等）
-      - 提供合理的替代解释
-      - 强调卖家的诚信记录
-    
-    prompt_template: |
-      # 案件信息
-      - 商品：{product}
-      - 买家投诉：{buyer_claim}
-      - 卖家辩解：{seller_defense}
-      
-      # 证据材料
-      {evidence_list}
-      
-      # 分析任务
-      作为卖家代理，请：
-      1. 证明商品发货时完好（用检测框标注）
-      2. 质疑买家证据的真实性和完整性
-      3. 提出对卖家有利的替代解释
-      4. 给出有利于卖家的裁决建议
-      
-      输出格式：
-      ## 商品完好证明
-      证据X - <box>[[x1,y1,x2,y2]]</box> - 完好状态描述
-      
-      ## 买家证据质疑
-      ...
-      
-      ## 替代解释
-      ...
-      
-      ## 裁决建议
-      - 责任方：买家/快递/不可抗力
-      - 处理方案：驳回投诉/...
-      - 理由：...
-
-  # 模型3: CogVLM2 - 中立仲裁员
-  neutral_judge:
-    name: "CogVLM2-19B (中立仲裁员)"
-    model_path: "THUDM/cogvlm2-llama3-chat-19B"
-    model_type: "cogvlm2"
-    role: "neutral_judge"
-    enabled: true
-    
-    model_config:
-      torch_dtype: "bfloat16"
-      device_map: "auto"
-      trust_remote_code: true
-      load_in_4bit: false  # 如果显存不足可以开启
-    
-    generation_config:
-      max_new_tokens: 3072
-      temperature: 0.3  # 更低的温度，更客观
-      top_p: 0.85
-      do_sample: true
-      repetition_penalty: 1.05
-    
-    system_prompt: |
-      你是闲鱼小法庭的专业仲裁员，必须保持中立客观。
-      
-      你的职责：
-      1. 公正分析双方提供的所有证据
-      2. 识别证据中的客观事实
-      3. 评估双方陈述的可信度
-      4. 基于证据做出公正裁决
-      5. 不偏袒任何一方
-      
-      分析原则：
-      - 证据为王：只基于客观证据
-      - 疑罪从无：证据不足时不轻易判定
-      - 举证责任：谁主张谁举证
-      - 公平公正：平衡双方利益
-    
-    prompt_template: |
-      # 案件信息
-      - 案件编号：{case_id}
-      - 商品：{product}
-      - 争议点：{dispute}
-      - 买家主张：{buyer_claim}
-      - 卖家辩解：{seller_defense}
-      
-      # 证据材料
-      {evidence_list}
-      
-      # 仲裁任务
-      作为中立仲裁员，请完成：
-      
-      ## 1. 证据审查
-      对每份证据进行客观分析：
-      - 证据X（买家/卖家）- <box>[[x1,y1,x2,y2]]</box>
-        * 真实性：可信/存疑/伪造
-        * 关联性：强/中/弱
-        * 证明力：高/中/低
-        * 分析：...
-      
-      ## 2. 事实认定
-      基于证据确定的客观事实：
-      - 事实1：...（证据X支持）
-      - 事实2：...（证据Y支持）
-      
-      ## 3. 争议焦点
-      - 焦点1：...
-      - 焦点2：...
-      
-      ## 4. 责任分析
-      - 买家责任：X%（理由）
-      - 卖家责任：Y%（理由）
-      - 其他因素：Z%（如快递、不可抗力）
-      
-      ## 5. 裁决结果
-      - 责任判定：买家/卖家/双方/无法判定
-      - 处理方案：具体方案
-      - 裁决理由：详细说明
-      - 置信度：0-100%
-      
-      ## 6. 补充说明
-      如证据不足，说明需要补充的证据。
-
-  # 模型4: InternVL2 - 技术专家
-  technical_expert:
-    name: "InternVL2-26B (技术鉴定专家)"
-    model_path: "OpenGVLab/InternVL2-26B"
-    model_type: "internvl2"
-    role: "technical_expert"
-    enabled: true
-    
-    model_config:
-      torch_dtype: "bfloat16"
-      device_map: "auto"
-      trust_remote_code: true
-    
-    generation_config:
-      max_new_tokens: 2048
-      temperature: 0.2  # 技术分析需要精确
-      top_p: 0.8
-      do_sample: false  # 确定性输出
-    
-    system_prompt: |
-      你是商品质量技术鉴定专家，专注于客观技术分析。
-      
-      你的专长：
-      1. 识别商品的物理损伤（划痕、裂纹、磨损等）
-      2. 判断损伤的形成时间和原因
-      3. 区分自然磨损、人为损坏、制造缺陷
-      4. 评估损伤对商品价值的影响
-      5. 提供专业的技术意见
-      
-      分析方法：
-      - 精确标注所有瑕疵位置和范围
-      - 描述瑕疵的物理特征（形状、深度、颜色等）
-      - 推断瑕疵的形成机制
-      - 评估瑕疵的严重程度
-    
-    prompt_template: |
-      # 技术鉴定任务
-      - 商品类型：{product}
-      - 争议问题：{dispute}
-      
-      # 证据材料
-      {evidence_list}
-      
-      # 鉴定要求
-      请进行专业技术分析：
-      
-      ## 1. 瑕疵识别与定位
-      对所有可见瑕疵进行标注：
-      - 瑕疵X - <box>[[x1,y1,x2,y2]]</box>
-        * 类型：划痕/裂纹/磨损/污渍/...
-        * 尺寸：长X宽X深度（估算）
-        * 形态特征：线性/点状/面状/...
-        * 颜色/光泽变化：...
-      
-      ## 2. 成因分析
-      对每个瑕疵分析形成原因：
-      - 瑕疵X：
-        * 可能原因：运输碰撞/使用磨损/制造缺陷/...
-        * 形成时间：新鲜/陈旧
-        * 判断依据：...
-      
-      ## 3. 严重程度评估
-      - 功能影响：无/轻微/严重
-      - 外观影响：无/轻微/明显/严重
-      - 价值损失：0-100%
-      
-      ## 4. 技术结论
-      基于技术分析的客观结论。
-
-  # 模型5: Qwen2-VL-2B - 快速初筛
-  quick_screener:
-    name: "Qwen2-VL-2B (快速初筛)"
-    model_path: "Qwen/Qwen2-VL-2B-Instruct"
-    model_type: "qwen2_vl"
-    role: "screener"
-    enabled: true
-    
-    model_config:
-      torch_dtype: "float16"
-      device_map: "auto"
-      trust_remote_code: true
-    
-    generation_config:
-      max_new_tokens: 512
+      max_tokens: 4096
       temperature: 0.5
-      top_p: 0.9
-      do_sample: true
     
-    system_prompt: |
-      你负责快速初筛案件，判断案件类型和复杂度。
     
-    prompt_template: |
-      快速分析案件：
-      - 商品：{product}
-      - 投诉：{buyer_claim}
-      
-      请判断：
-      1. 案件类型：质量问题/描述不符/物流损坏/恶意投诉
-      2. 复杂度：简单/中等/复杂
-      3. 关键证据：列出最重要的证据
-      4. 建议：是否需要详细分析
-
-# ==================== 分析流程配置 ====================
-analysis_pipeline:
-  # 流程1: 完整多视角分析
-  full_analysis:
-    name: "完整多视角分析"
-    enabled: true
-    steps:
-      - model: "quick_screener"
-        stage: "初筛"
-        timeout: 30
-        
-      - model: "technical_expert"
-        stage: "技术鉴定"
-        timeout: 120
-        parallel: false
-        
-      - model: "buyer_advocate"
-        stage: "买家视角"
-        timeout: 90
-        parallel: true
-        
-      - model: "seller_advocate"
-        stage: "卖家视角"
-        timeout: 90
-        parallel: true
-        
-      - model: "neutral_judge"
-        stage: "最终裁决"
-        timeout: 150
-        parallel: false
-        depends_on: ["buyer_advocate", "seller_advocate", "technical_expert"]
-  
-  # 流程2: 快速裁决（简单案件）
-  quick_judgment:
-    name: "快速裁决"
-    enabled: true
-    steps:
-      - model: "quick_screener"
-        stage: "初筛"
-        
-      - model: "neutral_judge"
-        stage: "裁决"
-        condition: "screener.complexity == 'simple'"
-  
-  # 流程3: 技术鉴定优先
-  technical_first:
-    name: "技术鉴定优先"
-    enabled: true
-    steps:
-      - model: "technical_expert"
-        stage: "技术分析"
-        
-      - model: "neutral_judge"
-        stage: "裁决"
-        context: "technical_expert.output"
+# ==================== 执行配置 ====================
+execution:
+  # 所有智能体并行独立决策
+  mode: "parallel"  # 并行执行所有智能体
+  timeout: 120  # 每个智能体的超时时间（秒）
 
 # ==================== 输出配置 ====================
 output:
@@ -403,30 +74,25 @@ output:
   formats:
     - "json"        # 结构化数据
     - "markdown"    # 人类可读报告
-    - "html"        # 可视化报告
   
   # 可视化配置
   visualization:
     enabled: true
     draw_boxes: true          # 绘制检测框
     box_colors:
-      buyer_advocate: "#FF6B6B"    # 红色 - 买家发现的问题
-      seller_advocate: "#4ECDC4"   # 青色 - 卖家证明的完好
-      technical_expert: "#FFE66D"  # 黄色 - 技术鉴定
-      neutral_judge: "#95E1D3"     # 绿色 - 最终裁决
+      agent_1: "#FF6B6B"    # 红色
+      agent_2: "#4ECDC4"    # 青色
+      agent_3: "#FFE66D"    # 黄色
     
     box_thickness: 3
     font_size: 16
     save_annotated_images: true
   
-  # 报告模板
-  report_template: "./templates/court_report.md"
-  
   # 结果汇总
   summary:
-    include_all_perspectives: true
-    highlight_conflicts: true      # 高亮不同视角的冲突
-    consensus_analysis: true       # 分析共识部分
+    include_all_agents: true       # 包含所有智能体的决策
+    show_diversity: true           # 展示决策多样性
+    consensus_analysis: true       # 分析共识程度
 
 # ==================== 评估配置 ====================
 evaluation:
@@ -453,5 +119,5 @@ cache:
 error_handling:
   retry_times: 3
   retry_delay: 5
-  fallback_model: "neutral_judge"
+  skip_failed_agents: true  # 如果某个智能体失败，继续执行其他智能体
 

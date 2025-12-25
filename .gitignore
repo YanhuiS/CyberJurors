@@ -5,3 +5,6 @@ log/
 utils/__pycache__/
 __pycache__/
 *.pyc
+.vscode/
+VIDEO_SUPPORT.md
+run_with_real_models.py
