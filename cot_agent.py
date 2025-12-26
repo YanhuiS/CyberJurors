@@ -14,6 +14,8 @@ from PIL import Image
 import cv2
 import numpy as np
 
+from Social_Consensus import retrieve_consensus_for_case
+
 
 @dataclass
 class BoundingBox:
@@ -536,7 +538,7 @@ class CoTAgent:
         response = self.model.generate(prompt, images=cropped_images_for_model)
         return self._parse_json_response(response)
     
-    def step5_final_verdict(self, all_previous_outputs: Dict) -> Dict:
+    def step5_final_verdict(self, all_previous_outputs: Dict, case_data: Dict = None) -> Dict:
         """
         步骤5: 基于社会共识库的最终裁决
         
@@ -547,8 +549,25 @@ class CoTAgent:
             最终裁决结果（JSON格式）
         """
         print(f"\n  [步骤5] 最终裁决")
-        
+
+        # 最小改动：从社会共识库检索 top-3 相关反思并拼入提示（若模块可用）
+        consensus_text = ""
+
+        if retrieve_consensus_for_case is not None:
+            hits = retrieve_consensus_for_case(case_data, k=3)
+            if hits:
+                parts = ["【社会共识库检索到的相关反思（Top-3）】："]
+                for h in hits:
+                    cid = h.get('case_id')
+                    score = h.get('score')
+                    refl = h.get('reflection_result') or ''
+                    parts.append(f"- case_id={cid} (score={score:.3f}):\n{refl}\n")
+                consensus_text = "\n".join(parts)
+
+
         prompt = f"""基于前面的所有分析，结合社会共识库（常识、交易规则、法律法规），做出最终裁决。
+
+{consensus_text}
 
 案件理解：
 {json.dumps(all_previous_outputs['step1'], ensure_ascii=False, indent=2)}
@@ -631,13 +650,13 @@ class CoTAgent:
             step3_output
         )
         
-        # 步骤5: 最终裁决
+        # 步骤5: 最终裁决（传入 all_previous_outputs 和 case_data）
         step5_output = self.step5_final_verdict({
             'step1': step1_output,
             'step2': step2_output,
             'step3': step3_output,
             'step4': step4_output
-        })
+        }, case_data)
         
         print("="*60)
         print(f"✓ {self.agent_name} 决策完成\n")
