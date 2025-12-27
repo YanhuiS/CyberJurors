@@ -4,6 +4,18 @@
 
 **通过云雾API调用多种多模态大模型。**
 
+## 更新-2025/12/28 chuly04
+
+### 重要修改
+- 一键运行 `scripts\inference.py` 来实现各种模拟实验——通过配置 `scripts\config\base_sim.yaml`
+- cot 相关功能现在封装在 `utils\agent.py` 中的 `CommentAgent.comment()` 中，后续修改请尽量在这个文件中完成
+- 在 YunwuModel 的基础上写了 AsyncModel，使用示例可参考 CommentAgent 相关写法。注意 YunwuModel.generate(arg) 在 AsyncModel 中被分为 AsyncModel.build_content(arg) 和 AsyncModel.generate(content) 两步
+- 现在 cot 日志可以同步输出到控制台，你可以修改 `utils\logger.py` 让 sim 日志也输出到控制台，或者取消 cot 的控制台输出
+
+### 待做事项
+- 第 2 轮开始，cot 需要输入上一轮的信息，现在没做
+- SummaryAgent 和 JudgeAgent 现在只接受文本输入，需要修改提示词，加入多模态信息
+
 ## 特点
 
 - ✅ **思维链推理**: 5步骤渐进式决策流程

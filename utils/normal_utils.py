@@ -5,6 +5,10 @@ import base64
 from PIL import Image
 import io, requests
 import sys
+import cv2
+from typing import Dict, List
+from io import BytesIO
+import re
 
 _file = os.path.abspath(__file__)
 for _ in range(2):
@@ -12,6 +16,9 @@ for _ in range(2):
 if _file not in sys.path:
     sys.path.insert(0, _file)
 from utils.logger import logger_sim
+
+class MaxAttempt(Exception):
+    pass
 
 def atomic_move(src, dst):
     # 1. 目标若存在且可能被占用，先强制删掉
@@ -82,6 +89,96 @@ def to_jpeg_url(webp_url):
     img.save(out, format="JPEG", quality=95)
     b64 = base64.b64encode(out.getvalue()).decode()
     return b64
+
+def parse_json_response(response: str) -> Dict:
+    """解析JSON格式的响应"""
+    json_match = re.search(r'\{.*\}', response, re.DOTALL)
+    if json_match:
+        try:
+            result = json.loads(json_match.group())
+            return result
+        except Exception:
+            raise
+
+def crop_image(image_path: str, bbox: List[int]) -> str:
+    """
+    裁剪图片
+    
+    Args:
+        image_path: 图片路径（本地路径或URL）
+        bbox: [x1, y1, x2, y2] 裁剪区域
+        
+    Returns:
+        裁剪后的图片base64编码
+    """
+
+    # 如果是URL，需要先下载
+    if image_path.startswith('http'):
+        import requests
+        response = requests.get(image_path)
+        img = Image.open(BytesIO(response.content))
+    else:
+        img = Image.open(image_path)
+    
+    # 裁剪
+    x1, y1, x2, y2 = bbox
+    cropped = img.crop((x1, y1, x2, y2))
+    
+    # 转换为base64
+    buffered = BytesIO()
+    cropped.save(buffered, format="JPEG")
+    img_base64 = base64.b64encode(buffered.getvalue()).decode()
+    
+    return img_base64
+
+def crop_video_frame(video_path: str, timestamp: str, bbox: List[int]) -> str:
+    """
+    从视频中提取并裁剪指定帧
+    
+    Args:
+        video_path: 视频路径
+        timestamp: 时间戳（如"00:05"或"frame_3"）
+        bbox: [x1, y1, x2, y2] 裁剪区域
+        
+    Returns:
+        裁剪后的帧base64编码
+    """
+    try:
+        cap = cv2.VideoCapture(video_path)
+        
+        # 解析时间戳
+        if timestamp.startswith('frame_'):
+            frame_idx = int(timestamp.split('_')[1])
+        else:
+            # 解析时间格式 "MM:SS" 或 "HH:MM:SS"
+            parts = timestamp.split(':')
+            if len(parts) == 2:
+                seconds = int(parts[0]) * 60 + int(parts[1])
+            else:
+                seconds = int(parts[0]) * 3600 + int(parts[1]) * 60 + int(parts[2])
+            fps = cap.get(cv2.CAP_PROP_FPS)
+            frame_idx = int(seconds * fps)
+        
+        # 定位到指定帧
+        cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
+        ret, frame = cap.read()
+        cap.release()
+        
+        if not ret:
+            return None
+        
+        # 裁剪
+        x1, y1, x2, y2 = bbox
+        cropped = frame[y1:y2, x1:x2]
+        
+        # 转换为base64
+        _, buffer = cv2.imencode('.jpg', cropped)
+        img_base64 = base64.b64encode(buffer).decode()
+        
+        return img_base64
+    except Exception as e:
+        print(f"    ⚠️  视频帧裁剪失败: {e}")
+        return None
 
 def get_content_prompt(item):
     prompt_text = f"买家申诉：{{{item['buyer_claim']}}}\n"

@@ -88,9 +88,12 @@ def create_graph(num_nodes=1000, num_edges=6, min_follow_num=0.1, max_follow_num
 #     with open(f"{FILE_PREFIX}agents_{scale}/following_{scale}.json", "w") as file:
 #         json.dump(following, file, indent=4)  # indent 参数可以使输出更具可读性
 
-if __name__ == "__main__":
+def save_following_network(save_path):
     network = create_graph(num_nodes=17, num_edges=3, min_follow_num=1, max_follow_num=3)
-    save_path = 'result/17_test_12_20/following.json'
     following = {node: list(network.successors(node)) for node in network.nodes()}
     with open(save_path, "w", encoding="utf-8") as file:
-        json.dump(following, file, indent=4)  # indent 参数可以使输出更具可读性
+        json.dump(following, file, indent=4)
+
+if __name__ == "__main__":
+    save_path = 'result/17_test_12_20/following.json'
+    save_following_network(save_path)

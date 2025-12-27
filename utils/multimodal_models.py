@@ -8,6 +8,8 @@ import os
 import base64
 from typing import List, Optional, Union, Tuple
 from pathlib import Path
+from openai import OpenAI, AsyncOpenAI
+import time
 
 
 class YunwuModel:
@@ -25,6 +27,7 @@ class YunwuModel:
     
     def __init__(self, 
                  model_name: str = "gpt-4-vision-preview",
+                 client: Optional[OpenAI] = None,
                  api_key: Optional[str] = None,
                  base_url: str = "https://yunwu.ai/v1",
                  **kwargs):
@@ -33,6 +36,7 @@ class YunwuModel:
         
         Args:
             model_name: 模型名称，如 gpt-4-vision-preview, claude-3-opus-20240229 等
+            client: OpenAI client, 优先级高于 api_key 和 base_url
             api_key: 云雾API密钥
             base_url: 云雾API地址
             **kwargs: 其他配置参数
@@ -52,12 +56,14 @@ class YunwuModel:
             raise ValueError("请设置 YUNWU_API_KEY 环境变量或传入 api_key 参数")
         
         try:
-            from openai import OpenAI
             # 云雾使用OpenAI兼容接口
-            self.client = OpenAI(
-                api_key=self.api_key,
-                base_url=self.base_url
-            )
+            if client is not None:
+                self.client = client
+            else:
+                self.client = OpenAI(
+                    api_key=self.api_key,
+                    base_url=self.base_url
+                )
         except ImportError:
             raise ImportError("请安装: pip install openai")
     
@@ -66,6 +72,8 @@ class YunwuModel:
         if isinstance(image_path, str) and image_path.startswith('http'):
             # URL图片
             import requests
+            image_path = image_path.replace('https:\\', 'https://')
+            image_path = image_path.replace('\\', '/')
             response = requests.get(image_path, timeout=30)
             return response.content
         else:
@@ -143,6 +151,71 @@ class YunwuModel:
             print(f"❌ 视频编码失败: {e}")
             return ""
     
+    def build_content(self, prompt: str, images: Optional[List[Union[str, Path]]] = None, 
+                      videos: Optional[List[Union[str, Path]]] = None) -> list:
+        content = [{"type": "text", "text": prompt}]
+        
+        # 处理图片（统一转换为base64，避免URL图片读取失败）
+        if images:
+            for img_path in images:
+                if isinstance(img_path, str) and img_path.startswith('data:image'):
+                    # 已经是base64格式
+                    content.append({
+                        "type": "image_url",
+                        "image_url": {"url": img_path, "detail": "high"}
+                    })
+                elif isinstance(img_path, str) and img_path.startswith('http'):
+                    # URL图片 - 下载并转换为base64（更稳定）
+                    print(f"  -> 下载URL图片: {img_path[:80]}...")
+                    try:
+                        base64_image = self._encode_image_base64(img_path)
+                        content.append({
+                            "type": "image_url",
+                            "image_url": {"url": f"data:image/jpeg;base64,{base64_image}", "detail": "high"}
+                        })
+                    except Exception as e:
+                        print(f"  ⚠️ URL图片下载失败: {e}")
+                        continue
+                else:
+                    # 本地图片转base64
+                    base64_image = self._encode_image_base64(img_path)
+                    content.append({
+                        "type": "image_url",
+                        "image_url": {"url": f"data:image/jpeg;base64,{base64_image}", "detail": "high"}
+                    })
+        
+        # 处理视频
+        if videos:
+            if self.supports_native_video:
+                # 模型支持原生视频，直接传视频
+                print(f"✓ 模型 {self.model_name} 支持原生视频，直接传输视频文件")
+                for video_path in videos:
+                    if isinstance(video_path, str) and video_path.startswith('http'):
+                        # URL视频
+                        content.append({
+                            "type": "video_url",
+                            "video_url": {"url": video_path}
+                        })
+                    else:
+                        # 本地视频转base64
+                        base64_video = self._encode_video_base64(video_path)
+                        if base64_video:
+                            content.append({
+                                "type": "video_url",
+                                "video_url": {"url": f"data:video/mp4;base64,{base64_video}"}
+                            })
+            else:
+                # 模型不支持原生视频，提取关键帧
+                print(f"⚠️ 模型 {self.model_name} 不支持原生视频，将提取关键帧")
+                for video_path in videos:
+                    frames = self._extract_video_frames(video_path, num_frames=8)
+                    for frame_base64 in frames:
+                        content.append({
+                            "type": "image_url",
+                            "image_url": {"url": f"data:image/jpeg;base64,{frame_base64}", "detail": "high"}
+                        })
+        return content
+        
     def generate(self, prompt: str, images: Optional[List[Union[str, Path]]] = None, 
                  videos: Optional[List[Union[str, Path]]] = None) -> str:
         """
@@ -159,67 +232,7 @@ class YunwuModel:
             模型生成的文本响应
         """
         try:
-            content = [{"type": "text", "text": prompt}]
-            
-            # 处理图片（统一转换为base64，避免URL图片读取失败）
-            if images:
-                for img_path in images:
-                    if isinstance(img_path, str) and img_path.startswith('data:image'):
-                        # 已经是base64格式
-                        content.append({
-                            "type": "image_url",
-                            "image_url": {"url": img_path, "detail": "high"}
-                        })
-                    elif isinstance(img_path, str) and img_path.startswith('http'):
-                        # URL图片 - 下载并转换为base64（更稳定）
-                        print(f"  -> 下载URL图片: {img_path[:80]}...")
-                        try:
-                            base64_image = self._encode_image_base64(img_path)
-                            content.append({
-                                "type": "image_url",
-                                "image_url": {"url": f"data:image/jpeg;base64,{base64_image}", "detail": "high"}
-                            })
-                        except Exception as e:
-                            print(f"  ⚠️ URL图片下载失败: {e}")
-                            continue
-                    else:
-                        # 本地图片转base64
-                        base64_image = self._encode_image_base64(img_path)
-                        content.append({
-                            "type": "image_url",
-                            "image_url": {"url": f"data:image/jpeg;base64,{base64_image}", "detail": "high"}
-                        })
-            
-            # 处理视频
-            if videos:
-                if self.supports_native_video:
-                    # 模型支持原生视频，直接传视频
-                    print(f"✓ 模型 {self.model_name} 支持原生视频，直接传输视频文件")
-                    for video_path in videos:
-                        if isinstance(video_path, str) and video_path.startswith('http'):
-                            # URL视频
-                            content.append({
-                                "type": "video_url",
-                                "video_url": {"url": video_path}
-                            })
-                        else:
-                            # 本地视频转base64
-                            base64_video = self._encode_video_base64(video_path)
-                            if base64_video:
-                                content.append({
-                                    "type": "video_url",
-                                    "video_url": {"url": f"data:video/mp4;base64,{base64_video}"}
-                                })
-                else:
-                    # 模型不支持原生视频，提取关键帧
-                    print(f"⚠️ 模型 {self.model_name} 不支持原生视频，将提取关键帧")
-                    for video_path in videos:
-                        frames = self._extract_video_frames(video_path, num_frames=8)
-                        for frame_base64 in frames:
-                            content.append({
-                                "type": "image_url",
-                                "image_url": {"url": f"data:image/jpeg;base64,{frame_base64}", "detail": "high"}
-                            })
+            content = self.build_content(prompt, images, videos)
             
             response = self.client.chat.completions.create(
                 model=self.model_name,
@@ -235,6 +248,63 @@ class YunwuModel:
             import traceback
             traceback.print_exc()
             return "{}"
+
+class AsyncModel(YunwuModel):
+    def __init__(self, model_name = "gpt-4-vision-preview", client: Optional[AsyncOpenAI] = None, api_key = 'your_key', base_url = "https://yunwu.ai/v1", **kwargs):
+        """
+        初始化云雾模型
+        
+        Args:
+            model_name: 模型名称，如 gpt-4-vision-preview, claude-3-opus-20240229 等
+            client: OpenAI client, 优先级高于 api_key 和 base_url
+            api_key: 云雾API密钥
+            base_url: 云雾API地址
+            **kwargs: 其他配置参数
+        """
+        self.model_name = model_name
+        self.api_key = api_key or os.getenv('YUNWU_API_KEY')
+        self.base_url = base_url
+        self.config = kwargs
+        
+        # 判断模型是否支持原生视频
+        self.supports_native_video = any(
+            model in model_name.lower() 
+            for model in self.NATIVE_VIDEO_MODELS
+        )
+        
+        if not self.api_key:
+            raise ValueError("请设置 YUNWU_API_KEY 环境变量或传入 api_key 参数")
+        
+        try:
+            # 云雾使用OpenAI兼容接口
+            if client is not None:
+                self.client = client
+            else:
+                self.client = AsyncOpenAI(
+                    api_key=api_key, 
+                    base_url=base_url
+                )
+        except ImportError:
+            raise ImportError("请安装: pip install openai")
+    
+    async def generate(self, content):
+        """
+        生成响应
+        Returns:
+            模型生成的文本响应
+        """
+        try:
+            response = await self.client.chat.completions.create(
+                model=self.model_name,
+                messages=[{"role": "user", "content": content}],
+                max_tokens=self.config.get('max_tokens', 4096),
+                temperature=self.config.get('temperature', 0.7)
+            )
+            answer = response.choices[0].message.content.strip()
+            return answer
+        
+        except Exception:
+            raise
 
 
 def create_model(model_name: str = "gpt-4-vision-preview", **kwargs) -> YunwuModel:

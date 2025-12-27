@@ -12,7 +12,7 @@ for _ in range(2):
 if _file not in sys.path:
     sys.path.insert(0, _file)
 from utils.agent import CommentAgent, SummaryAgent, JudgeAgent
-from utils.normal_utils import safe_dump, get_temp_filename, build_image_url, get_content_prompt
+from utils.normal_utils import safe_dump, get_temp_filename, build_image_url, MaxAttempt
 from utils import prompt
 from utils.logger import logger_sim
 from utils import settings
@@ -79,16 +79,16 @@ class SimUnit():
             self.following_network = None
 
     def fetch_item(self, item):
-        logger_sim.debug(f"item {item['id']} is fetched by unit {self.unit_id}")
+        logger_sim.debug(f"item {item['case_id']} is fetched by unit {self.unit_id}")
         self.clear()
         self.item = item
-        self.comment_path = self.config['comment_path_template'].format(item_id=self.item['id'])
+        self.comment_path = self.config['comment_path_template'].format(item_id=self.item['case_id'])
         self.comment_temp_path = get_temp_filename(self.comment_path)
-        self.mf_text_path = self.config['mf_text_path_template'].format(item_id=self.item['id'])
-        self.content_text_prompt, self.content_images = get_content_prompt(item)
+        self.mf_text_path = self.config['mf_text_path_template'].format(item_id=self.item['case_id'])
+        self.content_text_prompt = prompt.get_case_info_text(item)
 
     def reset_item(self):
-        logger_sim.warning(f"item {self.item['id']} reset")
+        logger_sim.warning(f"item {self.item['case_id']} reset")
         self.item['epoch'] = 0
         self.item['stage'] = 0
         self.item['sim_finish'] = False
@@ -99,7 +99,7 @@ class SimUnit():
             self.following_network = json.load(f)
 
     def upload(self):
-        logger_sim.debug(f"item {self.item['id']} is uploading")
+        logger_sim.debug(f"item {self.item['case_id']} is uploading")
         item_epoch = self.item['epoch']
         item_stage = self.item['stage']
 
@@ -115,7 +115,7 @@ class SimUnit():
                 with open(self.comment_path, 'r', encoding='utf-8') as f:
                     self.current_comment_result = json.load(f)[item_epoch + epoch_revision]
             except Exception as e:
-                logger_sim.error(f"item {self.item['id']} fail to upload comment: {e}")
+                logger_sim.error(f"item {self.item['case_id']} fail to upload comment: {e}")
                 self.reset_item()
                 return False
         else:
@@ -128,7 +128,7 @@ class SimUnit():
                     with open(self.mf_text_path, 'r', encoding='utf-8') as f:
                         self.mf_text = json.load(f)[:item_epoch + epoch_revision]
                 except Exception as e:
-                    logger_sim.error(f"item {self.item['id']} fail to upload mf: {e}")
+                    logger_sim.error(f"item {self.item['case_id']} fail to upload mf: {e}")
                     self.reset_item()
                     return False
             else:
@@ -137,7 +137,7 @@ class SimUnit():
         return True
         
     def download(self):
-        logger_sim.debug(f"item {self.item['id']} is downloading")
+        logger_sim.debug(f"item {self.item['case_id']} is downloading")
         if self.fend_model:
             asyncio.create_task(self.fend_model.download())
         else:
@@ -166,19 +166,19 @@ class AsyncScheduler():
 
     async def step(self):
         if self.model.item['stage'] == 0:
-            logger_sim.info(f"item {self.model.item['id']} start COMMENT phase in epoch {self.model.item['epoch']}")
+            logger_sim.info(f"item {self.model.item['case_id']} start COMMENT phase in epoch {self.model.item['epoch']}")
             await self.comment(self.model.comment_agent_activate(self.config['max_comment_agent']))
             self.model.item['stage'] = 1
         elif self.model.item['stage'] == 1:
-            logger_sim.info(f"item {self.model.item['id']} start SUMMARY phase in epoch {self.model.item['epoch']}")
+            logger_sim.info(f"item {self.model.item['case_id']} start SUMMARY phase in epoch {self.model.item['epoch']}")
             await self.summary()
             self.model.item['stage'] = 2 if self.config['judge_each_epoch'] else 3
         elif self.model.item['stage'] == 2:
-            logger_sim.info(f"item {self.model.item['id']} start JUDGE phase in epoch {self.model.item['epoch']}")
+            logger_sim.info(f"item {self.model.item['case_id']} start JUDGE phase in epoch {self.model.item['epoch']}")
             await self.judge()
             self.model.item['stage'] = 3
         elif self.model.item['stage'] == 3:
-            logger_sim.info(f"item {self.model.item['id']} start UPDATE phase in epoch {self.model.item['epoch']}")
+            logger_sim.info(f"item {self.model.item['case_id']} start UPDATE phase in epoch {self.model.item['epoch']}")
             await self.update()
             self.model.item['stage'] = 0
             self.model.item['epoch'] += 1
@@ -194,6 +194,8 @@ class AsyncScheduler():
             # 处理结果，过滤异常
             valid_outputs = []
             for i, result in enumerate(agent_outputs):
+                if isinstance(result, MaxAttempt):
+                    raise MaxAttempt
                 if isinstance(result, Exception):
                     logger_sim.error(f"Agent {agent_list[i].agent_id} failed: {result}")
                     valid_outputs.append(agent_list[i].default_result)
@@ -209,11 +211,13 @@ class AsyncScheduler():
             self.model.current_comment_result = valid_outputs
             
         except Exception as e:
-            logger_sim.error(f"item {self.model.item['id']} comment phase failed: {type(e).__name__} -> {e}")
+            logger_sim.error(f"item {self.model.item['case_id']} comment phase failed: {type(e).__name__} -> {e}")
+            if isinstance(e, MaxAttempt):
+                raise MaxAttempt
 
     def merge_comment_file(self, temp_path, result_path):
         # 文件合并逻辑保持不变，但通过asyncio.to_thread调用
-        logger_sim.debug(f"item {self.model.item['id']} merge comment file at epoch {self.model.item['epoch']}")
+        logger_sim.debug(f"item {self.model.item['case_id']} merge comment file at epoch {self.model.item['epoch']}")
         if self.model.item['epoch'] == 0:
             logger_sim.debug(f"comment result file not exist, create new one at {result_path}")
             with open(temp_path, 'r', encoding='utf-8') as f:
@@ -255,7 +259,7 @@ class AsyncScheduler():
             await asyncio.to_thread(self.save_mf_data)
             
         except Exception as e:
-            logger_sim.error(f"item {self.model.item['id']} summary phase failed: {e}")
+            logger_sim.error(f"item {self.model.item['case_id']} summary phase failed: {e}")
 
     def save_mf_data(self):
         """同步保存MF数据"""
@@ -269,7 +273,7 @@ class AsyncScheduler():
             result = await self.model.judge_agent.judge()
             self.process_judge_result(result)
         except Exception as e:
-            logger_sim.error(f"item {self.model.item['id']} judge phase failed: {e}")
+            logger_sim.error(f"item {self.model.item['case_id']} judge phase failed: {e}")
 
     def process_judge_result(self, result):
         for k, v in result.items():

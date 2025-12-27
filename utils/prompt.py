@@ -109,7 +109,14 @@ ${mf_text}
 """
 )
 
-summary_prompt_comment_template = comment_prompt_following_comment_template
+summary_prompt_comment_template = Template(
+'''
+{
+支持对象：${verdict}
+原因： ${reasoning}
+}
+'''
+)
 
 judge_prompt_task_template = Template(
 """
@@ -177,7 +184,33 @@ ${mf_text}
 """
 )
 
-judge_prompt_comment_template = comment_prompt_following_comment_template
+judge_prompt_comment_template = summary_prompt_comment_template
+
+def get_case_info_text(item):
+    prompt_text = f"商品类型： {{{item['product']}}}\n"
+    prompt_text += f"买家申诉：{{{item['buyer_claim']}}}\n"
+    prompt_text += f"卖家申诉：{{{item['seller_claim']}}}\n"
+    image_index = 0
+    video_index = 0
+    prompt_text += "以下是买方提供的理由：\n"
+    for evidence in item['buyer_evidence']:
+        prompt_text += evidence['text']
+        for _ in evidence['image_paths']:
+            image_index += 1
+            prompt_text += f"<图片{image_index}>"
+        for _ in evidence['video_paths']:
+            video_index += 1
+            prompt_text += f"<视频{video_index}>"
+    prompt_text += "以下是卖方提供的理由：\n"
+    for evidence in item['seller_evidence']:
+        prompt_text += evidence['text']
+        for _ in evidence['image_paths']:
+            image_index += 1
+            prompt_text += f"<图片{image_index}>"
+        for _ in evidence['video_paths']:
+            video_index += 1
+            prompt_text += f"<视频{video_index}>"
+    return prompt_text
 
 if __name__ == "__main__":
     result = json.loads(JUDGE_DEFAULT_RESULT_EPOCH.format(epoch=5))

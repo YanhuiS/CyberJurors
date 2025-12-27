@@ -10,7 +10,7 @@ for _ in range(2):
 if _file not in sys.path:
     sys.path.insert(0, _file)
 from utils.sim_unit import SimUnit
-from utils.normal_utils import safe_dump, get_temp_filename
+from utils.normal_utils import safe_dump, get_temp_filename, MaxAttempt
 from utils.logger import logger_sim
 from utils import settings
 
@@ -63,9 +63,9 @@ class AsyncTaskScheduler:
                 self.fend_model.download()
 
     async def items_test(self, item_ids):
-        self.task_stack = [item for item in self.fend_model.result_data if item['id'] in item_ids]
-        # for item in self.task_stack:
-        #     self.item_preprocess(item)
+        self.task_stack = [item for item in self.fend_model.result_data if item['case_id'] in item_ids]
+        for item in self.task_stack:
+            self.item_preprocess(item)
         while self.task_stack:
             self.need_download = False
             self.assign_task()
@@ -75,8 +75,8 @@ class AsyncTaskScheduler:
     
     def item_preprocess(self, item):
         # 主要用于测试，即写即用
-        item['epoch'] = 1
-        item['stage'] = 2
+        item['epoch'] = 0
+        item['stage'] = 0
         item['sim_finish'] = False
     
     def assign_task(self):
@@ -90,7 +90,7 @@ class AsyncTaskScheduler:
         item_epoch = item['epoch']
         item_stage = item['stage']
         if item_epoch >= self.config['max_epoch']:
-            logger_sim.warning(f"item {item['id']} epoch >= max_epoch")
+            logger_sim.warning(f"item {item['case_id']} epoch >= max_epoch")
             self.fend_model.sim_units[0].fetch_item(item)
             self.fend_model.sim_units[0].reset_item()
             self.task_stack.append(item)
@@ -98,17 +98,21 @@ class AsyncTaskScheduler:
         
         if item_stage == 0:
             self.comment_list.append(item)
-            logger_sim.debug(f"item {item['id']} assigned to comment")
+            logger_sim.debug(f"item {item['case_id']} assigned to comment")
         elif item_stage == 1:
-            self.summary_list.append(item)
-            logger_sim.debug(f"item {item['id']} assigned to summary")
+            if self.config['to_summary']:
+                self.summary_list.append(item)
+                logger_sim.debug(f"item {item['case_id']} assigned to summary")
+            else:
+                item['stage'] = 2
+                logger_sim.debug(f"item {item['case_id']} skip summary")
         elif item_stage == 2:
-            if self.config['judge_each_epoch'] or item_epoch == self.config['max_epoch'] - 1:
+            if self.config['to_judge'] and (self.config['judge_each_epoch'] or item_epoch == self.config['max_epoch'] - 1):
                 self.judge_list.append(item)
-                logger_sim.debug(f"item {item['id']} assigned to judge")
+                logger_sim.debug(f"item {item['case_id']} assigned to judge")
         elif item_stage == 3:
             self.update_list.append(item)
-            logger_sim.debug(f"item {item['id']} assigned to update")
+            logger_sim.debug(f"item {item['case_id']} assigned to update")
 
     async def execute_batch_task(self):
         """批量执行各类任务"""
@@ -174,9 +178,16 @@ class AsyncTaskScheduler:
         
         if tasks:
             results = await asyncio.gather(*tasks, return_exceptions=True)
-            for result in results:
+            skip_list = []
+            for idx, result in enumerate(results):
+                if isinstance(result, MaxAttempt):
+                    skip_list.append(idx)
                 if isinstance(result, Exception):
                     logger_sim.error(f"Comment task failed: {result}")
+            skip_list.reverse()
+            for idx in skip_list:
+                logger_sim.warning(f"item {self.comment_list[idx]['case_id']} skip")
+                del self.comment_list[idx]           
 
     async def summary(self):
         """异步执行总结任务"""

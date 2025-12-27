@@ -931,4 +931,4 @@ class CoTAgent:
             return img_base64
         except Exception as e:
             print(f"    ⚠️  视频帧裁剪失败: {e}")
-            return None
+            return None        
