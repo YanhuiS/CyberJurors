@@ -110,6 +110,9 @@ class AsyncTaskScheduler:
             if self.config['to_judge'] and (self.config['judge_each_epoch'] or item_epoch == self.config['max_epoch'] - 1):
                 self.judge_list.append(item)
                 logger_sim.debug(f"item {item['case_id']} assigned to judge")
+            else:
+                item['stage'] = 3
+                logger_sim.debug(f"item {item['case_id']} skip judge")
         elif item_stage == 3:
             self.update_list.append(item)
             logger_sim.debug(f"item {item['case_id']} assigned to update")
