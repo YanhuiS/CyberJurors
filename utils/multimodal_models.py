@@ -341,6 +341,22 @@ class AsyncModel(YunwuModel):
         self.api_key = api_key or os.getenv('YUNWU_API_KEY')
         self.base_url = base_url
         self.config = kwargs
+
+
+        # 统计 token 使用情况的容器
+        self.token_stats = {
+            'in_tokens': 0,
+            'out_tokens': 0,
+            'total_tokens': 0,
+            'calls': 0
+        }
+        # 最近一次调用的 usage（方便外部读取）
+        self.last_call_usage = None
+
+        # token 日志文件路径（JSON 列表）。可通过 kwargs 传入 'token_log_path'
+        self.token_log_path = Path(self.config.get('token_log_path', Path.cwd() / 'token_usage.json'))
+
+
         
         # 判断模型是否支持原生视频
         self.supports_native_video = any(
