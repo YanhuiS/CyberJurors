@@ -22,7 +22,7 @@ class YunwuModel:
         'gemini-pro-vision',
         'gpt-4o',
         'gpt-4o-mini',
-        'gemini-2.5-flash-all',
+
     ]
     
     def __init__(self, 

@@ -63,6 +63,17 @@ class CoTAgent:
         self.model = model
         self.config = config
         self.agent_name = config.get('name', 'Agent')
+
+
+        # debug 配置：是否把裁剪出的图片保存到磁盘以便查看
+        self.debug_save_crops = config.get('debug_save_crops', True)
+        self.debug_crops_dir = Path(config.get('debug_crops_dir', Path.cwd() / '.debug_crops'))
+        self._debug_crop_counter = 0
+        if self.debug_save_crops:
+            try:
+                self.debug_crops_dir.mkdir(parents=True, exist_ok=True)
+            except Exception:
+                pass
         
         # 思维链配置
         cot_config = config.get('chain_of_thought', {})
@@ -191,12 +202,28 @@ class CoTAgent:
                     vid_name = vid.split('/')[-1] if '/' in vid else vid
                     print(f"         视频{idx+1}: {vid_name}")
             
+            # 将上一次循环的裁剪区域 base64 与商品描述传入下一次视觉分析
+            # 收集前面所有轮次的裁剪区域 base64（按时间顺序）并传入下一次分析
+            prev_crops = []
+            for past in analyzed_evidence:
+                for r in past.get('cropped_regions', []):
+                    if isinstance(r, dict) and r.get('base64'):
+                        prev_crops.append(r.get('base64'))
+
+            prev_product_desc = ''
+            try:
+                prev_product_desc = case_data.get('product_info', {}).get('text', '')
+            except Exception:
+                prev_product_desc = ''
+
             analysis_prompt = self._build_visual_analysis_prompt(
                 step1_output,
                 selected_evidence,
                 selected_id,
                 "买家",
-                case_data
+                case_data,
+                previous_crops=prev_crops,
+                previous_product_desc=prev_product_desc
             )
             
             # 传入图片和视频进行视觉分析
@@ -226,6 +253,7 @@ class CoTAgent:
                             'importance': finding.get('importance', '未知')
                         })
                         print(f"         ✓ 裁剪图片{media_index+1}区域{bbox}")
+                        
                 
                 elif media_type == 'video' and media_index < len(videos):
                     timestamp = finding.get('timestamp', '0')
@@ -239,6 +267,8 @@ class CoTAgent:
                             'importance': finding.get('importance', '未知')
                         })
                         print(f"         ✓ 裁剪视频{media_index+1}@{timestamp}区域{bbox}")
+
+                print(f"         → 描述: {finding.get('description', '')}")
             
             print(f"      → 共裁剪{len(cropped_regions)}个关键区域")
             
@@ -266,7 +296,7 @@ class CoTAgent:
         
         return analyzed_evidence
     
-    def step3_seller_perspective(self, step1_output: Dict, seller_evidence: List[Dict], case_data: Dict) -> List[Dict]:
+    def    step3_seller_perspective(self, step1_output: Dict, seller_evidence: List[Dict], case_data: Dict) -> List[Dict]:
         """
         步骤3: 卖方视角迭代分析（两阶段）
         阶段1: 根据证据文本选择要查看的证据
@@ -334,12 +364,28 @@ class CoTAgent:
                     vid_name = vid.split('/')[-1] if '/' in vid else vid
                     print(f"         视频{idx+1}: {vid_name}")
             
+            # 将上一次循环的裁剪区域 base64 与商品描述传入下一次视觉分析
+            # 收集前面所有轮次的裁剪区域 base64（按时间顺序）并传入下一次分析
+            prev_crops = []
+            for past in analyzed_evidence:
+                for r in past.get('cropped_regions', []):
+                    if isinstance(r, dict) and r.get('base64'):
+                        prev_crops.append(r.get('base64'))
+
+            prev_product_desc = ''
+            try:
+                prev_product_desc = case_data.get('product_info', {}).get('text', '')
+            except Exception:
+                prev_product_desc = ''
+
             analysis_prompt = self._build_visual_analysis_prompt(
                 step1_output,
                 selected_evidence,
                 selected_id,
                 "卖家",
-                case_data
+                case_data,
+                previous_crops=prev_crops,
+                previous_product_desc=prev_product_desc
             )
             
             # 传入图片和视频进行视觉分析
@@ -382,6 +428,9 @@ class CoTAgent:
                             'importance': finding.get('importance', '未知')
                         })
                         print(f"         ✓ 裁剪视频{media_index+1}@{timestamp}区域{bbox}")
+
+                        #输出description
+                print(f"         → 描述: {finding.get('description', '')}")
             
             print(f"      → 共裁剪{len(cropped_regions)}个关键区域")
             
@@ -744,7 +793,8 @@ class CoTAgent:
         return prompt
     
     def _build_visual_analysis_prompt(self, step1_output: Dict, selected_evidence: Dict,
-                                     evidence_id: str, perspective: str, case_data: Dict) -> str:
+                                     evidence_id: str, perspective: str, case_data: Dict,
+                                     previous_crops: List[str]=None, previous_product_desc: str=None) -> str:
         """
         构建视觉分析提示词（阶段2）
         分析选中证据的视觉内容（图片或视频）
@@ -779,6 +829,16 @@ class CoTAgent:
 - 如果发现关键信息，请指出是第几个视频（或第几帧）的哪个位置
 """
         
+        prev_crops_note = ""
+        if previous_crops:
+            prev_crops_note = "\n上一轮视觉分析裁剪出的关键区域）:\n"
+            for i, b64 in enumerate(previous_crops):
+                prev_crops_note += f"- crop_{i+1}: {b64[:80]}...\n"
+
+        # product_override_note = ""
+        # if previous_product_desc:
+        #     product_override_note = f"\n该区域的内容描述:\n{previous_product_desc}\n"
+
         prompt = f"""你正在从【{perspective}】视角分析证据的视觉内容。
 
 案件理解：
@@ -787,16 +847,18 @@ class CoTAgent:
 商品信息（卖家发布的商品描述）：
 {product_info_text}
 
+{prev_crops_note}
+
 当前分析的证据：{evidence_id}
 证据文本描述：{selected_evidence.get('text', '无')}
 视觉内容：{visual_desc}
 
-【重要】我已经为你提供了该证据的视觉内容，请仔细查看。
+【重要】我已经为你提供了该证据的视觉内容，这些证据中可能包含与商品有关的视觉内容、聊天记录等内容，请仔细查看。
 {video_note}
 
 现在请分析这些视觉内容，找出对【{target}】有利的证据：
-1. 仔细观察图片/视频帧中的关键细节
-2. 使用检测框 [x1, y1, x2, y2] 标注关键位置（坐标范围0-1000）
+1. 仔细观察图片/视频帧中的关键细节，如商品外观中的细节、聊天记录中的关键信息、视觉中的文本内容等，找出可能支持{target}主张的视觉线索
+2. 使用检测框 [x1, y1, x2, y2] 标注你找到的关键位置（坐标范围0-1000）
 3. 描述该区域为什么对{target}有利
 4. 评估该证据的支持力度
 
@@ -874,13 +936,53 @@ class CoTAgent:
         
         # 裁剪
         x1, y1, x2, y2 = bbox
+
+        # 如果模型返回的坐标是 0-1000 的规范化坐标，按图片尺寸缩放到像素坐标
+        try:
+            max_coord = max(x1, y1, x2, y2)
+        except Exception:
+            max_coord = 0
+
+        width, height = img.size
+        if max_coord <= 1000:
+            # 缩放系数（防止0除）
+            sx = width / 1000.0
+            sy = height / 1000.0
+            x1 = int(x1 * sx)
+            x2 = int(x2 * sx)
+            y1 = int(y1 * sy)
+            y2 = int(y2 * sy)
+
+        # 边界裁剪并确保有效坐标
+        x1 = max(0, min(int(x1), width - 1))
+        x2 = max(0, min(int(x2), width))
+        y1 = max(0, min(int(y1), height - 1))
+        y2 = max(0, min(int(y2), height))
+
+        # 如果坐标不合法，则调整为整个图片
+        if x2 <= x1 or y2 <= y1:
+            x1, y1, x2, y2 = 0, 0, width, height
+
         cropped = img.crop((x1, y1, x2, y2))
+
+
         
+        # optionally save cropped image for debugging
+        if self.debug_save_crops:
+            try:
+                fname = f"crop_img_{self._debug_crop_counter:06d}.jpg"
+                out_path = self.debug_crops_dir / fname
+                cropped.save(out_path, format="JPEG")
+                print(f"    [debug] saved cropped image to: {out_path}")
+                self._debug_crop_counter += 1
+            except Exception as e:
+                print(f"    [debug] failed to save cropped image: {e}")
+
         # 转换为base64
         buffered = BytesIO()
         cropped.save(buffered, format="JPEG")
         img_base64 = base64.b64encode(buffered.getvalue()).decode()
-        
+
         return img_base64
 
     
@@ -920,14 +1022,49 @@ class CoTAgent:
             if not ret:
                 return None
             
-            # 裁剪
+            # 裁剪（支持 0-1000 坐标系或像素坐标）
             x1, y1, x2, y2 = bbox
+            try:
+                max_coord = max(x1, y1, x2, y2)
+            except Exception:
+                max_coord = 0
+
+            h, w = frame.shape[:2]
+            if max_coord <= 1000:
+                sx = w / 1000.0
+                sy = h / 1000.0
+                x1 = int(x1 * sx)
+                x2 = int(x2 * sx)
+                y1 = int(y1 * sy)
+                y2 = int(y2 * sy)
+
+            # 边界裁剪
+            x1 = max(0, min(int(x1), w - 1))
+            x2 = max(0, min(int(x2), w))
+            y1 = max(0, min(int(y1), h - 1))
+            y2 = max(0, min(int(y2), h))
+
+            if x2 <= x1 or y2 <= y1:
+                x1, y1, x2, y2 = 0, 0, w, h
+
             cropped = frame[y1:y2, x1:x2]
             
             # 转换为base64
             _, buffer = cv2.imencode('.jpg', cropped)
             img_base64 = base64.b64encode(buffer).decode()
-            
+
+
+            # optionally save cropped video frame for debugging
+            if self.debug_save_crops:
+                try:
+                    fname = f"crop_vid_{self._debug_crop_counter:06d}.jpg"
+                    out_path = self.debug_crops_dir / fname
+                    cv2.imwrite(str(out_path), cropped)
+                    print(f"    [debug] saved cropped video frame to: {out_path}")
+                    self._debug_crop_counter += 1
+                except Exception as e:
+                    print(f"    [debug] failed to save cropped video frame: {e}")
+
             return img_base64
         except Exception as e:
             print(f"    ⚠️  视频帧裁剪失败: {e}")

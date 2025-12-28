@@ -9,7 +9,7 @@ CURRENT_DIR = Path(__file__).parent
 PROJECT_ROOT = CURRENT_DIR.parent
 sys.path.append(str(PROJECT_ROOT))
 
-from multimodal_models import create_model
+from utils.multimodal_models import create_model
 
 # ================= 配置区域 =================
 # 请在此处填入您的 API Key
