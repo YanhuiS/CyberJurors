@@ -639,10 +639,10 @@ class CoTAgent:
 
 请以JSON格式输出：
 {{
-  "verdict": "buyer/seller/both/undecided",
+  "verdict": "buyer/seller",
   "responsibility_ratio": {{
-    "buyer": 0.2,
-    "seller": 0.8
+    "buyer": x,
+    "seller": 1 - x
   }},
   "solution": "具体的解决方案",
   "reasoning": [
@@ -650,7 +650,7 @@ class CoTAgent:
     "理由2",
     "理由3"
   ],
-  "confidence": 0.75,
+  "confidence": [0.0-1.0],
   "key_factors": [
     "关键因素1",
     "关键因素2"
