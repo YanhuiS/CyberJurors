@@ -73,6 +73,7 @@ class SimUnit():
             self.download()
 
     def clear(self):
+        self.comment_result = []
         self.current_comment_result = []
         self.mf_text = []
         if self.config['dynamic_following']:
@@ -105,7 +106,7 @@ class SimUnit():
 
         if item_epoch >= self.config['max_epoch']:
             with open(self.comment_path, 'r', encoding='utf-8') as f:
-                self.comment_result = json.load(f)[:item_epoch - 1]
+                self.comment_result = json.load(f)[:item_epoch]
             self.current_comment_result = self.comment_result[item_epoch - 1]
             with open(self.mf_text_path, 'r', encoding='utf-8') as f:
                 self.mf_text = json.load(f)[:item_epoch]
@@ -114,12 +115,14 @@ class SimUnit():
             try:
                 epoch_revision = 0 if item_stage > 0 else -1
                 with open(self.comment_path, 'r', encoding='utf-8') as f:
-                    self.current_comment_result = json.load(f)[item_epoch + epoch_revision]
+                    self.comment_result = json.load(f)[:item_epoch + epoch_revision + 1]
+                self.current_comment_result = self.comment_result[item_epoch + epoch_revision]
             except Exception as e:
                 logger_sim.error(f"item {self.item['case_id']} fail to upload comment: {e}")
                 self.reset_item()
                 return False
         else:
+            self.comment_result = []
             self.current_comment_result = []
         
         if self.config['to_summary']:

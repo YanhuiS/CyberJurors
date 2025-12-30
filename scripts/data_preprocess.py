@@ -21,7 +21,7 @@ def parse_case_to_standard_format(raw_case: Dict) -> Dict:
         标准格式的案件数据
     """
     case_id = f"CASE_{raw_case['id']:06d}"
-    
+
     # 从 title 和 evidences 中提取商品信息
     title = raw_case.get('title', '')
     product = title.split('是否')[0] if '是否' in title else '商品'

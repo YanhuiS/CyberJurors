@@ -55,23 +55,18 @@ def get_temp_filename(path, id=None):
     new_path = os.path.join(directory, new_file_name)
     return new_path
 
-def encode_image1(path):
+def encode_image_simple(path):
     with open(path, "rb") as f:
-        return base64.b64encode(f.read()).decode()
+        return base64.b64encode(f.read()).decode('utf-8')
     
 def encode_image(path, long_side=512, quality=85):
-    """
-    压缩 + 转 base64，返回 data URI 用的纯字符串
-    long_side : 最长边不超过多少像素
-    quality   : JPEG 质量 1-100
-    """
     with Image.open(path) as im:
-        im = im.convert("RGB")                # 统一 RGB，免得失真
-        im.thumbnail((long_side, long_side), Image.LANCZOS)  # 等比压缩
+        # im = im.convert("RGB")                # 统一 RGB，免得失真
+        # im.thumbnail((long_side, long_side), Image.LANCZOS)  # 等比压缩
         buf = io.BytesIO()
         im.save(buf, format="JPEG", quality=quality, optimize=True)
-        return base64.b64encode(buf.getvalue()).decode()
-
+        return base64.b64encode(buf.getvalue()).decode('utf-8')
+        
 def get_file_format(file_path):
         """获取文件格式"""
         extension = file_path.lower().split('.')[-1]
@@ -80,17 +75,25 @@ def get_file_format(file_path):
         return 'jpeg'  # 默认格式
 
 def build_image_url(image_path):
-    base64_image = encode_image(image_path)
+    if isinstance(image_path, str) and image_path.startswith('http'):
+        # URL图片
+        image_path = image_path.replace('https:\\', 'https://')
+        image_path = image_path.replace('\\', '/')
+        base64_image = to_jpeg_url(image_path)
+    else:
+        # 本地图片
+        base64_image = encode_image(image_path)
     image_format = get_file_format(image_path)
     return f"data:image/{image_format};base64,{base64_image}"
 
 def to_jpeg_url(webp_url):
     """把任意 webp 外链转成 jpeg data URI"""
+    print(f'下载图片：{webp_url}')
     resp = requests.get(webp_url, timeout=10)
     img = Image.open(io.BytesIO(resp.content)).convert("RGB")
     out = io.BytesIO()
     img.save(out, format="JPEG", quality=95)
-    b64 = base64.b64encode(out.getvalue()).decode()
+    b64 = base64.b64encode(out.getvalue()).decode('utf-8')
     return b64
 
 def parse_json_response(response: str) -> Dict:
@@ -104,8 +107,7 @@ def parse_json_response(response: str) -> Dict:
             return result
         except Exception:
             raise
-    
-    raise Exception(f"JSON解析失败: {response}")
+    raise Exception(f'json fail match, string: {response}')
 
 def crop_image(image_path: str, bbox: List[int]) -> str:
     """
