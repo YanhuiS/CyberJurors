@@ -13,6 +13,9 @@ import re
 _file = os.path.abspath(__file__)
 for _ in range(2):
     _file = os.path.dirname(_file)
+from pathlib import Path
+from datetime import datetime
+import uuid
 if _file not in sys.path:
     sys.path.insert(0, _file)
 from utils.logger import logger_sim
@@ -126,7 +129,46 @@ def crop_image(image_path: str, bbox: List[int]) -> str:
     
     # 裁剪
     x1, y1, x2, y2 = bbox
+
+    # 如果模型返回的坐标是 0-1000 的规范化坐标，按图片尺寸缩放到像素坐标
+    try:
+        max_coord = max(x1, y1, x2, y2)
+    except Exception:
+        max_coord = 0
+
+    width, height = img.size
+    if max_coord <= 1000:
+        # 缩放系数（防止0除）
+        sx = width / 1000.0
+        sy = height / 1000.0
+        x1 = int(x1 * sx)
+        x2 = int(x2 * sx)
+        y1 = int(y1 * sy)
+        y2 = int(y2 * sy)
+
+    # 边界裁剪并确保有效坐标
+    x1 = max(0, min(int(x1), width - 1))
+    x2 = max(0, min(int(x2), width))
+    y1 = max(0, min(int(y1), height - 1))
+    y2 = max(0, min(int(y2), height))
+
+    # 如果坐标不合法，则调整为整个图片
+    if x2 <= x1 or y2 <= y1:
+        x1, y1, x2, y2 = 0, 0, width, height
+
     cropped = img.crop((x1, y1, x2, y2))
+
+     # 保存裁剪图片以便调试（不影响返回值）
+    try:
+        debug_dir = Path(os.getenv('DEBUG_CROPS_DIR', '')) if os.getenv('DEBUG_CROPS_DIR') else (Path.cwd() / '.debug_crops')
+        debug_dir.mkdir(parents=True, exist_ok=True)
+        fname = f"crop_img_{datetime.utcnow().strftime('%Y%m%dT%H%M%S')}_{uuid.uuid4().hex[:8]}.jpg"
+        out_path = debug_dir / fname
+        cropped.save(out_path, format="JPEG")
+        print(f"[debug] saved cropped image to: {out_path}")
+    except Exception:
+        pass
+
     
     # 转换为base64
     buffered = BytesIO()
@@ -171,9 +213,44 @@ def crop_video_frame(video_path: str, timestamp: str, bbox: List[int]) -> str:
         if not ret:
             return None
         
-        # 裁剪
+        # 裁剪（支持 0-1000 坐标系或像素坐标）
         x1, y1, x2, y2 = bbox
+        try:
+            max_coord = max(x1, y1, x2, y2)
+        except Exception:
+            max_coord = 0
+
+        h, w = frame.shape[:2]
+        if max_coord <= 1000:
+            sx = w / 1000.0
+            sy = h / 1000.0
+            x1 = int(x1 * sx)
+            x2 = int(x2 * sx)
+            y1 = int(y1 * sy)
+            y2 = int(y2 * sy)
+
+        # 边界裁剪
+        x1 = max(0, min(int(x1), w - 1))
+        x2 = max(0, min(int(x2), w))
+        y1 = max(0, min(int(y1), h - 1))
+        y2 = max(0, min(int(y2), h))
+
+        if x2 <= x1 or y2 <= y1:
+            x1, y1, x2, y2 = 0, 0, w, h
+
         cropped = frame[y1:y2, x1:x2]
+
+        # 保存裁剪视频帧以便调试（不影响返回值）
+        try:
+            debug_dir = Path(os.getenv('DEBUG_CROPS_DIR', '')) if os.getenv('DEBUG_CROPS_DIR') else (Path.cwd() / '.debug_crops')
+            debug_dir.mkdir(parents=True, exist_ok=True)
+            fname = f"crop_vid_{datetime.utcnow().strftime('%Y%m%dT%H%M%S')}_{uuid.uuid4().hex[:8]}.jpg"
+            out_path = debug_dir / fname
+            cv2.imwrite(str(out_path), cropped)
+            print(f"[debug] saved cropped video frame to: {out_path}")
+        except Exception:
+            pass
+        
         
         # 转换为base64
         _, buffer = cv2.imencode('.jpg', cropped)

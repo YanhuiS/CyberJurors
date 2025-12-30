@@ -105,7 +105,8 @@ class SimUnit():
 
         if item_epoch >= self.config['max_epoch']:
             with open(self.comment_path, 'r', encoding='utf-8') as f:
-                self.current_comment_result = json.load(f)[item_epoch - 1]
+                self.comment_result = json.load(f)[:item_epoch - 1]
+            self.current_comment_result = self.comment_result[item_epoch - 1]
             with open(self.mf_text_path, 'r', encoding='utf-8') as f:
                 self.mf_text = json.load(f)[:item_epoch]
 
@@ -279,7 +280,7 @@ class AsyncScheduler():
         for k, v in result.items():
             self.model.item[k] = v
         if self.config['judge_each_epoch']:
-            k = f'Conclusion_{self.model.item['epoch']}'
+            k = f"Conclusion_{self.model.item['epoch']}"
             print(f'item {self.model.item["id"]} judged as {self.model.item[k]} at {k}')
         else:
             print(f'item {self.model.item["id"]} judged as {self.model.item["Conclusion"]}')

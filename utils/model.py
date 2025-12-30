@@ -64,8 +64,8 @@ class AsyncTaskScheduler:
 
     async def items_test(self, item_ids):
         self.task_stack = [item for item in self.fend_model.result_data if item['case_id'] in item_ids]
-        for item in self.task_stack:
-            self.item_preprocess(item)
+        # for item in self.task_stack:
+        #     self.item_preprocess(item)
         while self.task_stack:
             self.need_download = False
             self.assign_task()

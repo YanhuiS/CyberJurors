@@ -172,12 +172,31 @@ class CommentAgent():
             if self.agent_id == 0:
                 logger_cot.debug(f"      阶段2: 分析视觉证据（{len(images)}张图片, {len(videos)}个视频）...")
             
+
+
+
+
+            # 收集前面所有轮次的裁剪区域 base64（按时间顺序）并传入下一次分析
+            prev_crops = []
+            for past in analyzed_evidence:
+                for r in past.get('cropped_regions', []):
+                    if isinstance(r, dict) and r.get('base64'):
+                        prev_crops.append(r.get('base64'))
+
+            prev_product_desc = ''
+            try:
+                prev_product_desc = case_data.get('product_info', {}).get('text', '')
+            except Exception:
+                prev_product_desc = ''
+
             analysis_prompt = self._build_visual_analysis_prompt(
                 step1_output,
                 selected_evidence,
                 selected_id,
                 "买家",
-                case_data
+                case_data,
+                previous_crops=prev_crops,
+                previous_product_desc=prev_product_desc
             )
             
             # 传入图片和视频进行视觉分析
@@ -321,12 +340,27 @@ class CommentAgent():
             images = selected_evidence.get('image_paths', [])
             videos = selected_evidence.get('video_paths', [])
             
+            # 收集前面所有轮次的裁剪区域 base64（按时间顺序）并传入下一次分析
+            prev_crops = []
+            for past in analyzed_evidence:
+                for r in past.get('cropped_regions', []):
+                    if isinstance(r, dict) and r.get('base64'):
+                        prev_crops.append(r.get('base64'))
+
+            prev_product_desc = ''
+            try:
+                prev_product_desc = case_data.get('product_info', {}).get('text', '')
+            except Exception:
+                prev_product_desc = ''
+
             analysis_prompt = self._build_visual_analysis_prompt(
                 step1_output,
                 selected_evidence,
                 selected_id,
                 "卖家",
-                case_data
+                case_data,
+                previous_crops=prev_crops,
+                previous_product_desc=prev_product_desc
             )
             
             # 传入图片和视频进行视觉分析
@@ -566,9 +600,20 @@ class CommentAgent():
                     refl = h.get('reflection_result') or ''
                     parts.append(f"- case_id={cid} (score={score:.3f}):\n{refl}\n")
                 consensus_text = "\n".join(parts)
+        self_comment = ''
+        prompt_following_comments = ''
+        for comment in self.sim_unit.current_comment_result:
+            if comment['agent_id'] == self.agent_id:
+                self_comment = comment
+            if comment['agent_id'] in self.sim_unit.following_network.get(str(self.agent_id), []):
+                prompt_following_comments += getattr(prompt, 'comment_prompt_following_comment_template').substitute(comment)
+        mf_text = getattr(self.sim_unit, 'mf_text', [''])[-1] if self.sim_unit.item['epoch'] > 0 and self.config['to_summary'] else ''
+        prompt = f"""
+{self_comment}
+{prompt_following_comments}
+{mf_text}
 
-
-        prompt = f"""基于前面的所有分析，结合社会共识库（常识、交易规则、法律法规），做出最终裁决。
+基于前面的所有分析，结合社会共识库（常识、交易规则、法律法规），做出最终裁决。
 
 {consensus_text}
 
@@ -595,8 +640,8 @@ class CommentAgent():
 {{
   "verdict": "buyer/seller/both/undecided",
   "responsibility_ratio": {{
-    "buyer": 0.2,
-    "seller": 0.8
+    "buyer": x,
+    "seller": 1 - x
   }},
   "solution": "具体的解决方案",
   "reasoning": [
@@ -604,7 +649,7 @@ class CommentAgent():
     "理由2",
     "理由3"
   ],
-  "confidence": 0.75,
+  "confidence": [0.0-1.0]
   "key_factors": [
     "关键因素1",
     "关键因素2"
@@ -749,7 +794,8 @@ class CommentAgent():
         return prompt
     
     def _build_visual_analysis_prompt(self, step1_output: Dict, selected_evidence: Dict,
-                                     evidence_id: str, perspective: str, case_data: Dict) -> str:
+                                     evidence_id: str, perspective: str, case_data: Dict,
+                                     previous_crops: List[str]=None, previous_product_desc: str=None) -> str:
         """
         构建视觉分析提示词（阶段2）
         分析选中证据的视觉内容（图片或视频）
@@ -784,6 +830,16 @@ class CommentAgent():
 - 如果发现关键信息，请指出是第几个视频（或第几帧）的哪个位置
 """
         
+        prev_crops_note = ""
+        if previous_crops:
+            prev_crops_note = "\n上一轮及之前裁剪出的关键区域（裁剪的图片和描述一一对应）：\n"
+            for i, b64 in enumerate(previous_crops):
+                prev_crops_note += f"- crop_{i+1}: {b64[:80]}...\n"
+
+        # product_override_note = ""
+        # if previous_product_desc:
+        #     product_override_note = f"\n已知商品描述（供参考）：\n{previous_product_desc}\n"
+
         prompt = f"""你正在从【{perspective}】视角分析证据的视觉内容。
 
 案件理解：
@@ -797,6 +853,8 @@ class CommentAgent():
 视觉内容：{visual_desc}
 
 【重要】我已经为你提供了该证据的视觉内容，请仔细查看。
+{prev_crops_note}
+
 {video_note}
 
 现在请分析这些视觉内容，找出对【{target}】有利的证据：

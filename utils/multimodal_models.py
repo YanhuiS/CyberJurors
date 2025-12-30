@@ -6,6 +6,8 @@
 
 import os
 import base64
+import json
+from datetime import datetime
 from typing import List, Optional, Union, Tuple
 from pathlib import Path
 from openai import OpenAI, AsyncOpenAI
@@ -22,7 +24,7 @@ class YunwuModel:
         'gemini-pro-vision',
         'gpt-4o',
         'gpt-4o-mini',
-        'gemini-2.5-flash-all',
+
     ]
     
     def __init__(self, 
@@ -46,6 +48,20 @@ class YunwuModel:
         self.base_url = base_url
         self.config = kwargs
         
+        # 统计 token 使用情况的容器
+        self.token_stats = {
+            'in_tokens': 0,
+            'out_tokens': 0,
+            'total_tokens': 0,
+            'calls': 0
+        }
+        # 最近一次调用的 usage（方便外部读取）
+        self.last_call_usage = None
+
+        # token 日志文件路径（JSON 列表）。可通过 kwargs 传入 'token_log_path'
+        self.token_log_path = Path(self.config.get('token_log_path', Path.cwd() / 'token_usage.json'))
+
+
         # 判断模型是否支持原生视频
         self.supports_native_video = any(
             model in model_name.lower() 
@@ -240,7 +256,67 @@ class YunwuModel:
                 max_tokens=self.config.get('max_tokens', 4096),
                 temperature=self.config.get('temperature', 0.7)
             )
+
+            # 尝试读取 usage 并更新统计（支持 dict 或对象形式）
+            usage = None
+            try:
+                usage = getattr(response, 'usage', None) or (response.get('usage') if isinstance(response, dict) else None)
+            except Exception:
+                usage = None
+
+            prompt_t = 0
+            comp_t = 0
+            total_t = 0
+            if usage:
+                try:
+                    if isinstance(usage, dict):
+                        prompt_t = int(usage.get('prompt_tokens', 0) or 0)
+                        comp_t = int(usage.get('completion_tokens', 0) or 0)
+                        total_t = int(usage.get('total_tokens', prompt_t + comp_t) or (prompt_t + comp_t))
+                    else:
+                        prompt_t = int(getattr(usage, 'prompt_tokens', 0) or 0)
+                        comp_t = int(getattr(usage, 'completion_tokens', 0) or 0)
+                        total_t = int(getattr(usage, 'total_tokens', prompt_t + comp_t) or (prompt_t + comp_t))
+                except Exception:
+                    prompt_t = 0
+                    comp_t = 0
+                    total_t = 0
+
+            # 更新实例统计
+            self.token_stats['in_tokens'] += prompt_t
+            self.token_stats['out_tokens'] += comp_t
+            self.token_stats['total_tokens'] += total_t
+            self.token_stats['calls'] += 1
+
+            # 保存最近一次调用的 usage 到实例，并追加到 JSON 列表文件
+            try:
+                self.last_call_usage = {
+                    'timestamp': datetime.utcnow().isoformat() + 'Z',
+                    'model': self.model_name,
+                    'prompt_tokens': prompt_t,
+                    'completion_tokens': comp_t,
+                    'total_tokens': total_t
+                }
+                # 读取已有数据（若不存在或解析失败则新建列表）
+                if self.token_log_path.exists():
+                    try:
+                        existing = json.loads(self.token_log_path.read_text(encoding='utf-8') or '[]')
+                        if not isinstance(existing, list):
+                            existing = []
+                    except Exception:
+                        existing = []
+                else:
+                    existing = []
+                existing.append(self.last_call_usage)
+                self.token_log_path.write_text(json.dumps(existing, ensure_ascii=False, indent=2), encoding='utf-8')
+            except Exception as e:
+                print(f"[token_log] 写入失败: {e}")
+
+            # debug输出prompt的token数
+            print(f"  ➡️ Prompt Tokens: {prompt_t}, Completion Tokens: {comp_t}, Total Tokens: {total_t}")
             
+            
+
             return response.choices[0].message.content
         
         except Exception as e:
@@ -265,6 +341,22 @@ class AsyncModel(YunwuModel):
         self.api_key = api_key or os.getenv('YUNWU_API_KEY')
         self.base_url = base_url
         self.config = kwargs
+
+
+        # 统计 token 使用情况的容器
+        self.token_stats = {
+            'in_tokens': 0,
+            'out_tokens': 0,
+            'total_tokens': 0,
+            'calls': 0
+        }
+        # 最近一次调用的 usage（方便外部读取）
+        self.last_call_usage = None
+
+        # token 日志文件路径（JSON 列表）。可通过 kwargs 传入 'token_log_path'
+        self.token_log_path = Path(self.config.get('token_log_path', Path.cwd() / 'token_usage.json'))
+
+
         
         # 判断模型是否支持原生视频
         self.supports_native_video = any(
@@ -300,6 +392,66 @@ class AsyncModel(YunwuModel):
                 max_tokens=self.config.get('max_tokens', 4096),
                 temperature=self.config.get('temperature', 0.7)
             )
+
+            # 读取 usage 并更新统计
+            usage = None
+            try:
+                usage = getattr(response, 'usage', None) or (response.get('usage') if isinstance(response, dict) else None)
+            except Exception:
+                usage = None
+
+            prompt_t = 0
+            comp_t = 0
+            total_t = 0
+            if usage:
+                try:
+                    if isinstance(usage, dict):
+                        prompt_t = int(usage.get('prompt_tokens', 0) or 0)
+                        comp_t = int(usage.get('completion_tokens', 0) or 0)
+                        total_t = int(usage.get('total_tokens', prompt_t + comp_t) or (prompt_t + comp_t))
+                    else:
+                        prompt_t = int(getattr(usage, 'prompt_tokens', 0) or 0)
+                        comp_t = int(getattr(usage, 'completion_tokens', 0) or 0)
+                        total_t = int(getattr(usage, 'total_tokens', prompt_t + comp_t) or (prompt_t + comp_t))
+                except Exception:
+                    prompt_t = 0
+                    comp_t = 0
+                    total_t = 0
+
+            # 更新实例统计
+            self.token_stats['in_tokens'] += prompt_t
+            self.token_stats['out_tokens'] += comp_t
+            self.token_stats['total_tokens'] += total_t
+            self.token_stats['calls'] += 1
+
+             # 保存最近一次调用的 usage 到实例，并追加到 JSON 列表文件
+            try:
+                self.last_call_usage = {
+                    'timestamp': datetime.utcnow().isoformat() + 'Z',
+                    'model': self.model_name,
+                    'prompt_tokens': prompt_t,
+                    'completion_tokens': comp_t,
+                    'total_tokens': total_t
+                }
+                # 读取已有数据（若不存在或解析失败则新建列表）
+                if self.token_log_path.exists():
+                    try:
+                        existing = json.loads(self.token_log_path.read_text(encoding='utf-8') or '[]')
+                        if not isinstance(existing, list):
+                            existing = []
+                    except Exception:
+                        existing = []
+                else:
+                    existing = []
+                existing.append(self.last_call_usage)
+                self.token_log_path.write_text(json.dumps(existing, ensure_ascii=False, indent=2), encoding='utf-8')
+            except Exception as e:
+                print(f"[token_log] 写入失败: {e}")
+
+            # debug输出prompt的token数
+            print(f"  ➡️ Prompt Tokens: {prompt_t}, Completion Tokens: {comp_t}, Total Tokens: {total_t}")
+            
+
             answer = response.choices[0].message.content.strip()
             return answer
         

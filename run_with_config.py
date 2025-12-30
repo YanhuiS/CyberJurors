@@ -4,7 +4,7 @@
 """
 
 from cot_agent import CoTAgent
-from multimodal_models import create_model
+from utils.multimodal_models import create_model
 from utils_syh import load_real_cases, parse_case_to_standard_format, save_results, load_config
 
 

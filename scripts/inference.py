@@ -76,13 +76,13 @@ if __name__ == '__main__':
     config = load_config(config_path)
     if not os.path.isfile(config['result_path']):
         from scripts import data_preprocess
-        data_preprocess.result_preprocess(config['result_path'], 'dataset/summary.json', './')
+        data_preprocess.result_preprocess(config['result_path'], 'dataset\\summary_filtered_new.json', './')
         following_path = Path(config['result_dir']) / 'following.json'
         data_preprocess.save_following_network(following_path)
     if False:
         inference(config)
     else:
-        test_ids_int = range(8, 10)
+        test_ids_int = range(3501, 3502)
         test_ids = []
         for id_int in test_ids_int:
             test_ids.append(f"CASE_{id_int:06d}")

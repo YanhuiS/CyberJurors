@@ -10,7 +10,7 @@ from typing import Dict, List, Optional
 from pathlib import Path
 
 
-def load_real_cases(dataset_path: str = "./dataset/summary_filtered_old.json", limit: Optional[int] = None) -> List[Dict]:
+def load_real_cases(dataset_path: str = "./dataset/summary_filtered_new.json", limit: Optional[int] = None) -> List[Dict]:
     """
     从 summary_old.json 加载真实案件数据
     
