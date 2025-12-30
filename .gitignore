@@ -1,4 +1,5 @@
 dataset/
+dataset_old/
 result/*
 !result/*/result.json
 log/
@@ -9,3 +10,6 @@ __pycache__/
 VIDEO_SUPPORT.md
 run_with_real_models.py
 .consensus_cache/
+dataset
+token_usage.json
+token_usage.json

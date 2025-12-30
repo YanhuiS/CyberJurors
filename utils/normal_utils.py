@@ -94,14 +94,18 @@ def to_jpeg_url(webp_url):
     return b64
 
 def parse_json_response(response: str) -> Dict:
+    
     """解析JSON格式的响应"""
     json_match = re.search(r'\{.*\}', response, re.DOTALL)
+
     if json_match:
         try:
             result = json.loads(json_match.group())
             return result
         except Exception:
             raise
+    
+    raise Exception(f"JSON解析失败: {response}")
 
 def crop_image(image_path: str, bbox: List[int]) -> str:
     """
