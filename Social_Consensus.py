@@ -50,7 +50,6 @@ def _normalize_entry(entry: Dict) -> Dict:
     buyer_claim = cd.get('buyer_claim', '')
     seller_claim = cd.get('seller_claim', '')
 
-    # 收集描述文本：有时存放在 case_details -> evidences[*].content.text 或 debate_process.transcript
     buyer_descriptions = []
     seller_descriptions = []
 
@@ -119,7 +118,6 @@ def _prepare_index(db_path: Optional[Path] = None):
             _REFLECTIONS = json.loads(REFLECTIONS_FILE.read_text(encoding='utf-8'))
             _CASE_IDS = json.loads(CASEIDS_FILE.read_text(encoding='utf-8'))
             
-            # 如果scikit-learn不可用，但缓存是scikit-learn生成的，则清空向量相关缓存
             if not sklearn_spec:
                 _VECTORIZER = None
                 _MATRIX = None
@@ -165,12 +163,10 @@ def _prepare_index(db_path: Optional[Path] = None):
     _REFLECTIONS = reflections
     _CASE_IDS = case_ids
 
-    # 持久化文本数据，无论是否使用sklearn
     TEXTS_FILE.write_text(json.dumps(_TEXTS, ensure_ascii=False, indent=2), encoding='utf-8')
     REFLECTIONS_FILE.write_text(json.dumps(_REFLECTIONS, ensure_ascii=False, indent=2), encoding='utf-8')
     CASEIDS_FILE.write_text(json.dumps(_CASE_IDS, ensure_ascii=False, indent=2), encoding='utf-8')
 
-    # 如果scikit-learn可用，则构建并持久化向量索引
     if sklearn_spec:
         tf_module = importlib.import_module("sklearn.feature_extraction.text")
         TfidfVectorizer = getattr(tf_module, "TfidfVectorizer")
@@ -277,7 +273,7 @@ if __name__ == '__main__':
         print("\n❌ Error: Cache was not created on the first run.")
 
     print("\n--- Second run (should load from cache) ---")
-    # 在第二次运行时，我们不清除缓存，以测试加载逻辑
+    # 在第二次运行时，不清除缓存，以测试加载逻辑
     results2 = retrieve_consensus_for_case(sample_case, k=3)
     print("Top 3 retrieved consensus (from cache):")
     for res in results2:
@@ -420,8 +416,23 @@ def _make_query_text(case_data: Dict) -> str:
     return '\n'.join(parts)
 
 
+def preload_consensus_index(db_path: Optional[Path] = None):
+    """预加载社会共识索引（在主进程中调用，避免多线程竞争）
+    
+    使用场景：在启动多线程任务前调用此函数，确保索引已经加载完毕
+    """
+    global _REFLECTIONS, _TEXTS
+    if _REFLECTIONS is None or _TEXTS is None:
+        print("🔨 预加载社会共识索引...")
+        _prepare_index(db_path)
+        print(f"✅ 社会共识索引加载完成（{len(_TEXTS) if _TEXTS else 0} 个案例）")
+
+
 def retrieve_consensus_for_case(case_data: Dict, k: int = 3, db_path: Optional[Path] = None) -> List[Dict]:
-    """返回 top-k 社会共识条目：list[{'case_id','score','reflection_result'}]"""
+    """返回 top-k 社会共识条目：list[{'case_id','score','reflection_result'}]
+    
+    注意：建议在多线程环境下先调用 preload_consensus_index() 预加载索引
+    """
     global _VECTORIZER, _MATRIX, _REFLECTIONS, _CASE_IDS, _TEXTS
     _ensure_cache_dir()
     if _REFLECTIONS is None or _TEXTS is None:

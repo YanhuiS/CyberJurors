@@ -5,6 +5,7 @@ COMMENT_DEFAULT_ANSWER = {'Reason': '', 'Conclusion': None, }
 DEFAULT_TRUSTING_SCORE = 0.5
 
 JUDGE_DEFAULT_RESULT = {'Reason': '', 'Conclusion': None, 'reason': '', 'Buyer': None, 'Seller': None}
+
 JUDGE_DEFAULT_RESULT_EPOCH = '{{"Reason": "", "Conclusion_{epoch}": null, "reason_{epoch}": "", "Buyer_{epoch}": null, "Seller_{epoch}": null}}'
 
 comment_prompt_task_content_only_template = Template(
@@ -195,18 +196,23 @@ def get_case_info_text(item):
     prompt_text += "以下是买方提供的理由：\n"
     for evidence in item['buyer_evidence']:
         prompt_text += evidence['text']
+        evidence['image_paths'] = evidence['image_paths'] or []
         for _ in evidence['image_paths']:
             image_index += 1
             prompt_text += f"<图片{image_index}>"
+        evidence['video_paths'] = evidence['video_paths'] or []
         for _ in evidence['video_paths']:
             video_index += 1
             prompt_text += f"<视频{video_index}>"
+            
     prompt_text += "以下是卖方提供的理由：\n"
     for evidence in item['seller_evidence']:
         prompt_text += evidence['text']
+        evidence['image_paths'] = evidence['image_paths'] or []
         for _ in evidence['image_paths']:
             image_index += 1
             prompt_text += f"<图片{image_index}>"
+        evidence['video_paths'] = evidence['video_paths'] or []
         for _ in evidence['video_paths']:
             video_index += 1
             prompt_text += f"<视频{video_index}>"

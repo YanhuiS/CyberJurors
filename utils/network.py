@@ -25,8 +25,8 @@ def create_graph(num_nodes=1000, num_edges=6, min_follow_num=0.1, max_follow_num
     # 计算所有节点的平均邻居数量
     avg_neighbors = sum(dict(G.degree()).values()) / G.number_of_nodes()
 
-    print("平均距离:", avg_distance)
-    print("平均邻居数量:", avg_neighbors)
+    # print("平均距离:", avg_distance)
+    # print("平均邻居数量:", avg_neighbors)
 
     # 获取所有节点的度
     degrees = [degree for _, degree in G.degree()]

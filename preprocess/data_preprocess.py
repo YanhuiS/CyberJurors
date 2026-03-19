@@ -1,6 +1,7 @@
 import json
 import os
 import sys
+import time
 from pathlib import Path
 from tqdm import tqdm
 
@@ -9,16 +10,20 @@ CURRENT_DIR = Path(__file__).parent
 PROJECT_ROOT = CURRENT_DIR.parent
 sys.path.append(str(PROJECT_ROOT))
 
-from utils.multimodal_models import create_model
+from utils.multimodal_models import YunwuModel
 
 # ================= 配置区域 =================
 # 请在此处填入您的 API Key
 API_KEY = "sk-WQZ5US7reLeC91JaD2QSBIY3G4xTU7NDbjFnYmOiWRszZzgj" 
-MODEL_NAME = "gemini-2.5-flash-all" # 支持视觉的模型名称
+MODEL_NAME = "gemini-2.5-flash-lite-nothinking" # 支持视觉的模型名称
 
 # 文件路径配置
-INPUT_FILE = PROJECT_ROOT / "dataset" / "summary_filtered_old_copy.json"
-OUTPUT_FILE = PROJECT_ROOT / "dataset" / "summary_filtered_new.json"
+# INPUT_FILE = PROJECT_ROOT / "dataset" / "splits" / "train_list.json"
+INPUT_FILE = PROJECT_ROOT / "dataset" / "train_new.json"
+OUTPUT_FILE = PROJECT_ROOT / "dataset" / "train_new_new.json"
+ERROR_LOG_FILE = PROJECT_ROOT / "data_preprocess" / "failed_cases_train.json"
+# INPUT_FILE =  "./dataset/splits/val_list.json"
+# OUTPUT_FILE = "./dataset/val_new.json"
 
 # 提示词配置
 BASE_PROMPT = "这是一起电商纠纷中的证据图片/视频帧。请详细描述画面内容，特别是与商品质量、物流状态、聊天记录或交易细节相关的部分，以作为补充证据。"
@@ -30,18 +35,16 @@ def process_dataset():
         return
 
     # 初始化多模态模型
-    try:
-        model = create_model(model_name=MODEL_NAME, api_key=API_KEY)
-        print(f"Model {MODEL_NAME} initialized successfully.")
-    except Exception as e:
-        print(f"Failed to initialize model: {e}")
-        return
+
+    model = YunwuModel(model_name=MODEL_NAME, api_key=API_KEY)
+    print(f"Model {MODEL_NAME} initialized successfully.")
 
     print(f"Reading from {INPUT_FILE}...")
     with open(INPUT_FILE, 'r', encoding='utf-8') as f:
         data = json.load(f)
 
     modified_count = 0
+    failed_cases = []  # 记录失败的案件
     
     # 遍历所有案例
     for case in tqdm(data, desc="Processing cases"):
@@ -126,49 +129,111 @@ def process_dataset():
                 
                 # 如果有有效的媒体文件，调用大模型
                 if valid_image_paths or valid_video_paths:
-                    print(f"\nGenerating description for case {case.get('case_id', 'unknown')}...")
+                    print(f"\nGenerating description for case {case.get('id', 'unknown')}...")
                     
                     # 构建动态提示词
                     dynamic_prompt = f"""{BASE_PROMPT}
 
-案例背景信息：
-- 纠纷标题：{title}
-- 买家主张：{buyer_claim}
-- 卖家主张：{seller_claim}
-- 商品/交易详情：{product_details}
+                    案例背景信息：
+                    - 纠纷标题：{title}
+                    - 买家主张：{buyer_claim}
+                    - 卖家主张：{seller_claim}
+                    - 商品/交易详情：{product_details}
 
-请结合上述背景信息，客观描述画面中呈现的事实。
+                    请结合上述背景信息，客观描述画面中呈现的事实。
 
-你的回答应当遵循以下格式：
-{{"description": "这里是对图片/视频内容的详细描述，特别关注与纠纷相关的细节。"}}
-"""
+                    你的回答应当遵循以下格式：
+                    {{"description": "这里是对图片/视频内容的详细描述，特别关注与纠纷相关的细节。"}}
+                    """
 
-                    # 直接调用 multimodal_models 中的 generate 方法
+                    # 调用大模型生成描述（带重试机制）
                     # 它会自动处理图片编码和视频抽帧
-                    description = model.generate(
-                        prompt=dynamic_prompt,
-                        images=valid_image_paths if valid_image_paths else None,
-                        videos=valid_video_paths if valid_video_paths else None
-                    )
+                    description = None
+                    max_retries = 3
+                    retry_delay = 1.0
+                    last_error = None
                     
-                    if description and description != "{}":
+                    for attempt in range(max_retries):
+                        try:
+                            description = model.generate(
+                                prompt=dynamic_prompt,
+                                images=valid_image_paths if valid_image_paths else None,
+                                videos=valid_video_paths if valid_video_paths else None
+                            )
+                            
+                            # 检查是否成功
+                            if description and description != "{}":
+                                break  # 成功，跳出重试循环
+                            else:
+                                raise ValueError("模型返回空响应或无效JSON")
+                                
+                        except Exception as e:
+                            last_error = str(e)
+                            if attempt < max_retries - 1:
+                                print(f"  ⚠️  生成失败 (尝试 {attempt + 1}/{max_retries}): {e}")
+                                print(f"  → 等待 {retry_delay}秒后重试...")
+                                time.sleep(retry_delay)
+                                retry_delay *= 2  # 指数退避
+                            else:
+                                print(f"  ❌ 生成失败，已达最大重试次数: {e}")
+                                description = None
+                                
+                    if description is  None:
+                        # 记录失败信息
+                        failed_cases.append({
+                            "case_id": case.get('id', 'unknown'),
+                            "error": last_error,
+                            "image_paths": valid_image_paths,
+                            "video_paths": valid_video_paths,
+                            "evidence_text": text[:200] + "..." if len(text) > 200 else text
+                        })
+                
+                    
+                    if description is not None and description != "{}":
                         # 更新文本：保留原文本，追加描述
                         new_text = text + "\n\n【系统补充视觉描述】：\n" + description
                         content["text"] = new_text
                         modified_count += 1
                         case_modified = True
-                        print(f"Updated text for evidence in case {case.get('case_id', 'unknown')}")
+                        print(f"  ✓ Updated text for evidence in case {case.get('id', 'unknown')}")
 
         if case_modified:
             with open(OUTPUT_FILE, 'w', encoding='utf-8') as f:
                 json.dump(data, f, ensure_ascii=False, indent=2)
 
     # 保存结果
-    print(f"Saving results to {OUTPUT_FILE}...")
+    print(f"\nSaving results to {OUTPUT_FILE}...")
     with open(OUTPUT_FILE, 'w', encoding='utf-8') as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
     
-    print(f"Done. Modified {modified_count} evidences.")
+    # 保存失败日志
+    if failed_cases:
+        print(f"\n⚠️  有 {len(failed_cases)} 个案件处理失败")
+        print(f"保存失败日志到 {ERROR_LOG_FILE}...")
+        
+        # 创建详细的失败报告
+        error_report = {
+            "total_failed": len(failed_cases),
+            "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "failed_cases": failed_cases
+        }
+        
+        with open(ERROR_LOG_FILE, 'w', encoding='utf-8') as f:
+            json.dump(error_report, f, ensure_ascii=False, indent=2)
+        
+        print(f"\n失败案件列表:")
+        for i, fail in enumerate(failed_cases, 1):
+            print(f"  {i}. 案件ID: {fail['case_id']}")
+            print(f"     错误: {fail['error']}")
+            print(f"     图片数: {len(fail['image_paths'])}, 视频数: {len(fail['video_paths'])}")
+            print()
+    else:
+        print(f"\n✓ 所有案件处理成功！")
+    
+    print(f"\n统计信息:")
+    print(f"  - 成功更新: {modified_count} 个证据")
+    print(f"  - 失败案件: {len(failed_cases)} 个")
+    print(f"Done!")
 
 if __name__ == "__main__":
     process_dataset()

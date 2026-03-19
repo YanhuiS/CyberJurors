@@ -10,9 +10,9 @@ from typing import Dict, List, Optional
 from pathlib import Path
 
 
-def load_real_cases(dataset_path: str = "./dataset/summary_filtered_new.json", limit: Optional[int] = None) -> List[Dict]:
+def load_real_cases(dataset_path: str, limit: Optional[int] = None) -> List[Dict]:
     """
-    从 summary_old.json 加载真实案件数据
+    加载真实案件数据
     
     Args:
         dataset_path: 数据集路径
@@ -49,7 +49,7 @@ def parse_case_to_standard_format(raw_case: Dict) -> Dict:
     
     # 从 title 和 evidences 中提取商品信息
     title = raw_case.get('title', '')
-    product = title.split('是否')[0] if '是否' in title else '商品'
+    product = title.split('是否')[0] if '是否' in title else '商品'  # 商品信息
     
     # 提取争议点
     dispute = raw_case.get('title', '').replace('是否存在', '').replace('的情况？期待你来揭示真相！', '')
@@ -73,8 +73,8 @@ def parse_case_to_standard_format(raw_case: Dict) -> Dict:
         
         evidence_item = {
             "text": text,
-            "image_paths": content.get('image_paths', []) or [],
-            "video_paths": content.get('video_paths', []) or []
+            "image_paths": content.get('image_paths', []),
+            "video_paths": content.get('video_paths', [])
         }
         
         # 第一条证据通常是商品信息
@@ -108,10 +108,8 @@ def parse_case_to_standard_format(raw_case: Dict) -> Dict:
         "seller_claim": seller_claim,
         "buyer_evidence": buyer_evidence,
         "seller_evidence": seller_evidence,
-        # 新增：买卖双方的详细文本描述
         "buyer_descriptions": buyer_descriptions,
         "seller_descriptions": seller_descriptions,
-        # 新增：商品信息（第一条证据）
         "product_info": product_info,
         "ground_truth": {
             "whowins": whowins,  # 用户投票结果

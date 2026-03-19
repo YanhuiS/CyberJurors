@@ -19,47 +19,66 @@ global:
 
 # ==================== 数据配置 ====================
 data:
-  case_dir: "./data/court_cases"
-  image_dir: "./data/court_cases/images"
-  video_dir: "./data/court_cases/videos"
+  # dataset_path: "./dataset/val_new_new.json"
+  dataset_path: "./dataset/test_new.json"
+  # dataset_path: "./dataset/train_new_new.json"
+  # dataset_path: "./dataset/test_new.json"
   output_format: "json"  # json, jsonl, csv
+  # limit: 10
   
 # ==================== 智能体配置 ====================
 # 每个智能体独立决策，通过云雾API调用不同模型
+ablation_agents:
+  # cot_agent_ablation_3lines
+  # cot_agent
+  # cot_agent_only_prompt
+  cot_agent_our_visual
+  # cot_agent_our_visual_crop 
+  # cot_agent_origin_cot
+  # cot_agent_ablation_4lines
+  # cot_agent_our_wo_visual
+
 agents:
 
    # 智能体1: 使用 Gemini Pro Vision
   agent_1:
     name: "智能体1 (Gemini)"
-    model_name: "gemini-2.5-flash-all"  # 云雾API模型名称
+    model_name: "gemini-2.5-flash-lite-nothinking"  # 云雾API模型名称
     enabled: true
-    
-    generation_config:
-      max_tokens: 4096
-      temperature: 0.6
-
-  
-  # 智能体2: 使用 GPT-4 Vision
-  agent_2:
-    name: "智能体2 (GPT-4V)"
-    model_name: "gpt-4-vision-preview"  # 云雾API模型名称
-    enabled: true
-    
-    # 生成参数
+    max_iterations_buyer : 3
+    max_iterations_seller: 3
     generation_config:
       max_tokens: 4096
       temperature: 0.7
     
+    # 重试配置
+    retry:
+      max_retries: 3      # 最大重试次数
+      delay: 2.0          # 初始延迟（秒）
+      backoff: 1.0        # 延迟倍增因子
 
-  # 智能体3: 使用 Claude 3 Opus
-  agent_3:
-    name: "智能体3 (Claude-Opus)"
-    model_name: "claude-3-opus-20240229"  # 云雾API模型名称
-    enabled: true
+  
+  # # 智能体2: 使用 GPT-4 Vision
+  # agent_2:
+  #   name: "智能体2 (GPT-4V)"
+  #   model_name: "gpt-4-vision-preview"  # 云雾API模型名称
+  #   enabled: true
     
-    generation_config:
-      max_tokens: 4096
-      temperature: 0.5
+  #   # 生成参数
+  #   generation_config:
+  #     max_tokens: 4096
+  #     temperature: 0.7
+    
+
+  # # 智能体3: 使用 Claude 3 Opus
+  # agent_3:
+  #   name: "智能体3 (Claude-Opus)"
+  #   model_name: "claude-3-opus-20240229"  # 云雾API模型名称
+  #   enabled: true
+    
+  #   generation_config:
+  #     max_tokens: 4096
+  #     temperature: 0.5
     
     
 # ==================== 执行配置 ====================
@@ -121,3 +140,18 @@ error_handling:
   retry_delay: 5
   skip_failed_agents: true  # 如果某个智能体失败，继续执行其他智能体
 
+
+debug_save_crops: true
+debug_crops_dir: "./debug_crops"
+
+max_workers: 64
+
+# ablation_name: "cot_visual_no_consensus"
+# ablation_name: "cot_agent_origin_cot"
+# ablation_name: "cot_agent_only_prompt_v2"
+# ablation_name: "our_cot_visual_1_1v5"
+# ablation_name: "cot_agent_v3_1_2"
+# ablation_name: "cot_agent_test_v1_1_2"
+# ablation_name: "cot_agent_our_wo_visualv3_1_1"
+# ablation_name: "cot_agent_val_1_3_v1"
+ablation_name: "cot_agent_our_visual_v2_1_3"
