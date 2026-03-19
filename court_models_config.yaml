@@ -5,7 +5,7 @@
 api:
   # 云雾API配置
   yunwu:
-    api_key: "sk-gZz7HN1EcYqsZNXMp0RxEK8I67id44a2kHtZOnRBEALSkrdB"
+    api_key: ""
     base_url: "https://yunwu.ai/v1"
   
   # 备用：也可以设置环境变量
